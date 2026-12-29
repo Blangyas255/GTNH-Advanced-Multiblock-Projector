@@ -31,3 +31,40 @@ tasks.register('supplyChecks', JavaExec) {
 tasks.named('check') {
     dependsOn tasks.named('projectorChecks'), tasks.named('supplyChecks')
 }
+
+// TerminalMixins is a GTNH late loader. Eagerly registering its initially empty config
+// via MixinTweaker prevents the selected StructureLib hooks from loading later.
+afterEvaluate {
+    tasks.withType(Jar).configureEach {
+        ['MixinConfigs', 'TweakClass', 'ForceLoadAsMod', 'FMLCorePluginContainsFMLMod'].each { key ->
+            manifest.attributes.remove(key)
+        }
+    }
+}
+
+tasks.register('verifyLateMixins') {
+    group = 'verification'
+    description = 'Check that the production jar leaves Mixin selection to the GTNH late loader.'
+    inputs.files(tasks.named('reobfJar'))
+    doLast { task ->
+        def jars = task.inputs.files.files.findAll { f -> f.name.endsWith('.jar') }
+        if (jars.size() != 1) throw new GradleException("Expected one reobfuscated mod jar, found ${jars}")
+        new java.util.jar.JarFile(jars.first()).withCloseable { jar ->
+            def attributes = jar.manifest.mainAttributes
+            for (String key : ['MixinConfigs', 'TweakClass', 'ForceLoadAsMod', 'FMLCorePluginContainsFMLMod']) {
+                if (attributes.getValue(key) != null) {
+                    throw new GradleException("Unexpected ${key} entry in the late-loader manifest")
+                }
+            }
+            for (String file : ['mixins.gtterminal.json', 'io/github/gtterminal/TerminalMixins.class',
+                                'io/github/gtterminal/mixin/FootprintMixin.class',
+                                'io/github/gtterminal/mixin/PieceWalkMixin.class']) {
+                if (!jar.getEntry(file)) throw new GradleException("Missing ${file} in the production jar")
+            }
+        }
+    }
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('verifyLateMixins')
+}

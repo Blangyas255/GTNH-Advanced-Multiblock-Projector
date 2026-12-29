@@ -19,9 +19,16 @@
 
 - 目标为 Minecraft 1.7.10、Forge 10.13.4.1614 和 Java 8 字节码。开发时的 JDK 版本与游戏启动环境分别配置。
 - 使用 `build/libs` 中的普通模组 JAR。带 `-dev`、`-api` 或 `-sources` 后缀的文件供开发使用。
-- Gradle 检查包含 `projectorChecks` 和 `supplyChecks`。测试用的物品与库存替身只在测试进程中加载。
+- Gradle 检查包含 `projectorChecks`、`supplyChecks` 和 `verifyLateMixins`。测试用的物品与库存替身只在测试进程中加载。
 - 更新模板前提交本地改动，运行 `./gradlew updateBuildScript` 后检查变更，再重新构建。参见 [GTNH 中文维基开发指南](https://gtnh.huijiwiki.com/wiki/%E5%BC%80%E5%8F%91)。
 - 在独立的 GTNH 实例验证客户端和服务端，注意备份存档。联机双方请安装相同的版本。
+
+### 验证首次预览
+
+1. 在新实例的单独世界中手持投影仪，右键空气，切换到「布置模板」，点击文件夹图标。
+2. 不接触现场主机，选择装配线。主值为 1 时应显示 50 格。把主值调至 16，应刷新为 160 格。
+3. 选择诸神之锻炉。主值为 1 时应显示 7,561 格，调至 3 时应显示 19,851 格。
+4. 如果模型只显示一个主机，查看客户端日志中 `TerminalMixins` 的加载阶段。这个附属依赖 GTNH 的延迟加载器来选择混入类，不能在主清单中提前注册同一个 `mixins.gtterminal.json`。
 
 ### Windows 备用构建
 
