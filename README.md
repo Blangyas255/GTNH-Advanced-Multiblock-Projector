@@ -60,7 +60,7 @@
 <details>
 <summary>查看占位提示与操作按钮</summary>
 
-![投影位置已被占用，列表下方有高亮定位、传送到附近与强制放置](docs/images/conflict-068.png)
+![投影位置已被占用，列表下方有高亮定位、传送到附近与强制放置](docs/images/conflict-069.png)
 
 </details>
 
@@ -75,7 +75,7 @@
 <details>
 <summary>查看三环神锻的材料、ME 库存和预加载状态</summary>
 
-![神锻结构建造配置，已预加载，右上角为下单补充](docs/images/build-config-068.png)
+![神锻结构建造配置，已预加载，右上角为下单补充](docs/images/build-config-069.png)
 
 </details>
 
@@ -91,7 +91,7 @@
 <details>
 <summary>查看补单示例 · 需要 4 块青金石块，ME 已有 1 块，只下单 3 块</summary>
 
-![ME 缺料补单窗口，青金石块已下单 3 块](docs/images/me-order-068.png)
+![ME 缺料补单窗口，青金石块已下单 3 块](docs/images/me-order-069.png)
 
 </details>
 
@@ -110,7 +110,7 @@
 <details>
 <summary>查看拆除确认页 · 主机保留，返还至 ME，勾选同时拆除舱室</summary>
 
-![拆除清单、返还目的地和独立的舱室拆除开关](docs/images/dismantle-068.png)
+![拆除清单、返还目的地和独立的舱室拆除开关](docs/images/dismantle-069.png)
 
 </details>
 
@@ -144,7 +144,7 @@ instantBuild=true
 
 </details>
 
-*截图均取自游戏。蓝图和装配线对比来自 0.6.9，默认设置和模板列表取自 GTNH Daily #924，其余模型取自 GTNH 2.9.3 测试环境。折叠的占位、建造配置、ME 补单和拆除窗口沿用 0.6.8 的实测图。*
+*以上 11 张截图均为投影仪 0.6.9 的游戏实测画面。默认设置和模板列表取自 GTNH Daily #924，其余 9 张取自 GTNH 2.9.3。其中，位置占用、建造配置、ME 补单和拆除确认使用 [0.6.9 正式版 JAR](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/tag/0.6.9) 在独立生存服上拍摄。*
 
 ---
 
