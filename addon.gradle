@@ -1,0 +1,30 @@
+// Keep test-only Minecraft doubles off the production classpath.
+sourceSets {
+    supplyTest {
+        java.srcDirs = ['src/test/supply']
+        compileClasspath = sourceSets.main.output + sourceSets.test.compileClasspath
+        runtimeClasspath = output + sourceSets.main.output + sourceSets.test.runtimeClasspath
+    }
+}
+
+tasks.register('projectorChecks', JavaExec) {
+    group = 'verification'
+    description = 'Run projector layout, channel, geometry, lighting and NBT checks.'
+    dependsOn tasks.named('testClasses')
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'io.github.gtterminal.TerminalTest'
+    enableAssertions = true
+}
+
+tasks.register('supplyChecks', JavaExec) {
+    group = 'verification'
+    description = 'Exercise StructureLib inventory routing with test-only inventory implementations.'
+    dependsOn tasks.named('supplyTestClasses')
+    classpath = sourceSets.supplyTest.runtimeClasspath
+    mainClass = 'io.github.gtterminal.SupplyTest'
+    enableAssertions = true
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('projectorChecks'), tasks.named('supplyChecks')
+}

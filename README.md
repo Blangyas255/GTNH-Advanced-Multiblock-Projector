@@ -9,11 +9,27 @@
 - 以本机 GTO 操作和 GTL 功能为参照，针对 1.7.10 重做交互。支持从本机 GTO 读取界面材质，无法读取时使用 NH 资源。
 - 不附带整合包、其他模组、启动器、账号数据或测试服。可选附属按运行时提供的接口接入。
 
-## 构建
+## 构建与测试
 
-在 Windows PowerShell 或 PowerShell 7 中使用带 javac 的现代 JDK。运行 `./build.ps1`。需要联网下载依赖时，脚本按 `tools/dependencies.json` 校验依赖。已有下载缓存可以传 `-DependencyCache` 指定。不要把开发环境 JAR 放进整合包。
+项目使用 [GTNH 1.7.10 官方项目模板](https://github.com/GTNewHorizons/ExampleMod1.7.10) 和 Gradle Wrapper。请先安装 JDK 25，克隆仓库后在根目录运行以下命令。Windows 使用 `gradlew.bat`。
 
-发布文件名为 `build/gtterminal-0.6.9-mc1.7.10.jar`。脚本会检查方块照明计算、NBT、频道和按钮编号、库存取用、符号链接、语言键和资源。编译输出为 Java 8 字节码，玩家应按整合包说明使用对应启动环境。文件哈希会受打包时间影响。
+```sh
+./gradlew build --build-cache
+```
+
+- 目标为 Minecraft 1.7.10、Forge 10.13.4.1614 和 Java 8 字节码。开发时的 JDK 版本与游戏启动环境分别配置。
+- 使用 `build/libs` 中的普通模组 JAR。带 `-dev`、`-api` 或 `-sources` 后缀的文件供开发使用。
+- Gradle 检查包含 `projectorChecks` 和 `supplyChecks`。测试用的物品与库存替身只在测试进程中加载。
+- 更新模板前提交本地改动，运行 `./gradlew updateBuildScript` 后检查变更，再重新构建。参见 [GTNH 中文维基开发指南](https://gtnh.huijiwiki.com/wiki/%E5%BC%80%E5%8F%91)。
+- 在独立的 GTNH 实例验证客户端和服务端，注意备份存档。联机双方请安装相同的版本。
+
+### Windows 备用构建
+
+原有 `./build.ps1` 使用带 javac 的现代 JDK 和 PowerShell，按 `tools/dependencies.json` 校验下载依赖。已有缓存时可传入 `-DependencyCache`。产物为 `build/gtterminal-0.6.9-mc1.7.10.jar`。此路径还会检查生产环境的符号引用、语言键和资源。
+
+## 许可证
+
+Copyright © 2026 Blangyas255。项目代码采用 [GPL-3.0-only](LICENSE)。官方模板沿用 [MIT 声明](LICENSE-GTNH-template)，详见 [NOTICE](NOTICE)。仓库不分发整合包和第三方游戏资源。
 
 ## 代码入口
 
@@ -73,6 +89,3 @@
 | `-Dgtterminal.nativeUpdates=true` | 合并重复区段更新与空监听判断 |
 
 这些是兼容性排查开关。服务器常规设置见《使用说明》。
-
-
-

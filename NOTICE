@@ -1,0 +1,22 @@
+Advanced Multiblock Projector for GT New Horizons
+Copyright (C) 2026 Blangyas255
+SPDX-License-Identifier: GPL-3.0-only
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License, version 3, as
+published by the Free Software Foundation.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+GNU General Public License in LICENSE for more details.
+
+The Gradle project setup is based on the GTNewHorizons ExampleMod1.7.10
+project starter. Its original MIT notice is in LICENSE-GTNH-template.
+https://github.com/GTNewHorizons/ExampleMod1.7.10
+
+Gradle wrapper files are distributed under the Apache License, Version 2.0.
+https://github.com/gradle/gradle/blob/master/LICENSE
+
+Minecraft, Forge, GT New Horizons, other mods, and assets loaded from
+local installations remain subject to their respective licenses.

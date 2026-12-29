@@ -18,10 +18,14 @@ import com.gtnewhorizon.structurelib.util.ItemStackPredicate.NBTMode;
 
 /** One server-side survival construction pass. Never share between ticks or players. */
 final class AeSupply implements IItemSource, AutoCloseable {
+
     interface Direct {
+
         // null means unavailable. An ambiguous debit must stop, never charge another source.
         Boolean takeOne(ItemStack stack, boolean simulate);
+
         ItemStack takeOne(Predicate<ItemStack> filter, boolean simulate);
+
         boolean failedDebit();
     }
 
@@ -34,29 +38,42 @@ final class AeSupply implements IItemSource, AutoCloseable {
     private ItemStack preferred;
     private Class<?> port;
     private net.minecraft.item.Item gt;
-    void configure(ItemStack trigger){
-        if(!TerminalItem.skipPorts(trigger)){preferred=Settings.port(Settings.preferred(trigger));return;}
-        try{
-            Class<?> api=Class.forName("gregtech.api.GregTechAPI");
-            machines=(Object[])api.getField("METATILEENTITIES").get(null);
-            port=Class.forName("gregtech.api.metatileentity.implementations.MTEHatch");
-            gt=net.minecraft.item.Item.getItemFromBlock((net.minecraft.block.Block)api.getField("sBlockMachines").get(null));
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError unavailable){gt=null;}
+
+    void configure(ItemStack trigger) {
+        if (!TerminalItem.skipPorts(trigger)) {
+            preferred = Settings.port(Settings.preferred(trigger));
+            return;
+        }
+        try {
+            Class<?> api = Class.forName("gregtech.api.GregTechAPI");
+            machines = (Object[]) api.getField("METATILEENTITIES")
+                .get(null);
+            port = Class.forName("gregtech.api.metatileentity.implementations.MTEHatch");
+            gt = net.minecraft.item.Item.getItemFromBlock(
+                (net.minecraft.block.Block) api.getField("sBlockMachines")
+                    .get(null));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailable) {
+            gt = null;
+        }
     }
-    private boolean disallowed(ItemStack stack){
-        if(gt==null || stack==null || stack.getItem()!=gt)return false;
-        int i=stack.getMetadata();
-        return i>0 && i<machines.length && port.isInstance(machines[i]);
+
+    private boolean disallowed(ItemStack stack) {
+        if (gt == null || stack == null || stack.getItem() != gt) return false;
+        int i = stack.getMetadata();
+        return i > 0 && i < machines.length && port.isInstance(machines[i]);
     }
-    private Predicate<ItemStack> sourceFilter,wrapped;
-    private Predicate<ItemStack> filter(Predicate<ItemStack> original){
-        if(gt==null)return original;
-        if(sourceFilter!=original){
-            sourceFilter=original;
-            wrapped=stack->!disallowed(stack)&&original.test(stack);
+
+    private Predicate<ItemStack> sourceFilter, wrapped;
+
+    private Predicate<ItemStack> filter(Predicate<ItemStack> original) {
+        if (gt == null) return original;
+        if (sourceFilter != original) {
+            sourceFilter = original;
+            wrapped = stack -> !disallowed(stack) && original.test(stack);
         }
         return wrapped;
     }
+
     private boolean visiting, failedDebit;
     private ItemStack probe;
     private int probeMeta;
@@ -83,54 +100,68 @@ final class AeSupply implements IItemSource, AutoCloseable {
         return consumed;
     }
 
-    void beginElement() { visiting=true; probe=null; }
-    void endElement() { visiting=false; probe=null; }
-    boolean failedDebit() { return failedDebit; }
+    void beginElement() {
+        visiting = true;
+        probe = null;
+    }
+
+    void endElement() {
+        visiting = false;
+        probe = null;
+    }
+
+    boolean failedDebit() {
+        return failedDebit;
+    }
 
     boolean deferPlayerSync(Object inventory) {
-        if (!visiting || extended==null || inventory!=player.inventory) return false;
-        syncDeferred=true;
+        if (!visiting || extended == null || inventory != player.inventory) return false;
+        syncDeferred = true;
         return true;
     }
 
     @Override
     public boolean takeOne(ItemStack stack, boolean simulate) {
         if (stack == null || stack.getItem() == null || stack.stackSize != 1) throw new IllegalArgumentException();
-        if(disallowed(stack))return false;
+        if (disallowed(stack)) return false;
         // Preserve the native indexed lookup. Passing a generic predicate here would make
         // StructureCompat enumerate the ME network for every casing and every coil.
         // ofBlock asks twice about precisely the same unchanged stack before attempting placement.
         // Reuse only this adjacent probe, never a withdrawal, and never across world positions.
-        if (simulate && stack==probe && stack.getItem()==probeItem && !stack.hasTagCompound()
-                && stack.getMetadata()==probeMeta) {
-            probe=null;
+        if (simulate && stack == probe
+            && stack.getItem() == probeItem
+            && !stack.hasTagCompound()
+            && stack.getMetadata() == probeMeta) {
+            probe = null;
             return true;
         }
-        probe=null;
+        probe = null;
         boolean found;
         if (extended != null) {
-            Boolean remote=direct==null ? null : direct.takeOne(stack,simulate);
-            found=remote==null ? extended.takeOne(stack,simulate) : remote.booleanValue();
+            Boolean remote = direct == null ? null : direct.takeOne(stack, simulate);
+            found = remote == null ? extended.takeOne(stack, simulate) : remote.booleanValue();
             if (!simulate && found) consumed++;
             if (visiting && found && simulate && !stack.hasTagCompound()) {
-                probe=stack; probeMeta=stack.getMetadata(); probeItem=stack.getItem();
+                probe = stack;
+                probeMeta = stack.getMetadata();
+                probeItem = stack.getItem();
             }
-        } else found=findLocal(ItemStackPredicate.from(stack,NBTMode.EXACT),simulate,false)!=null;
-        if (!simulate && !found) failedDebit=true;
+        } else found = findLocal(ItemStackPredicate.from(stack, NBTMode.EXACT), simulate, false) != null;
+        if (!simulate && !found) failedDebit = true;
         return found;
     }
 
     @Override
     public ItemStack takeOne(Predicate<ItemStack> predicate, boolean simulate) {
-        probe=null;
+        probe = null;
         if (predicate == null) throw new IllegalArgumentException();
         // An offered hatch is a preference, not permission. The live machine's own
         // predicate must accept it and the original item source must actually pay.
-        if(preferred!=null&&predicate.test(preferred.copy())&&takeOne(preferred.copy(),true)){
-            if(simulate||takeOne(preferred.copy(),false))return preferred.copy();
+        if (preferred != null && predicate.test(preferred.copy()) && takeOne(preferred.copy(), true)) {
+            if (simulate || takeOne(preferred.copy(), false)) return preferred.copy();
             return null;
         }
-        predicate=filter(predicate);
+        predicate = filter(predicate);
         if (extended == null) return findLocal(predicate, simulate, true);
         if (direct != null) {
             ItemStack remote = direct.takeOne(predicate, simulate);
@@ -147,8 +178,9 @@ final class AeSupply implements IItemSource, AutoCloseable {
         // A repeated filter (e.g. simulate then commit) may reuse the item type, never
         // the result. Run the filter again and let the original providers check stock,
         // access, range and power on every actual withdrawal.
-        if (candidate != null && previousFilter == predicate && predicate.test(candidate)
-                && extended.takeOne(candidate, simulate)) {
+        if (candidate != null && previousFilter == predicate
+            && predicate.test(candidate)
+            && extended.takeOne(candidate, simulate)) {
             if (!simulate) consumed++;
             return candidate.copy();
         }
@@ -184,12 +216,13 @@ final class AeSupply implements IItemSource, AutoCloseable {
 
     @Override
     public Map<ItemStack, Integer> take(Predicate<ItemStack> predicate, boolean simulate, int count) {
-        probe=null;
+        probe = null;
         if (count <= 0) return Collections.emptyMap();
-        predicate=filter(predicate);
+        predicate = filter(predicate);
         // fromInventory() would include armor and still recurse into storage items.
         Map<ItemStack, Integer> taken = extended != null ? extended.take(predicate, simulate, count)
-            : InventoryUtility.takeFromInventory(() -> new MainSlots(player.inventory), predicate, simulate, count, false);
+            : InventoryUtility
+                .takeFromInventory(() -> new MainSlots(player.inventory), predicate, simulate, count, false);
         if (!simulate && !taken.isEmpty()) {
             if (extended == null) dirty = true;
             consumed += total(taken);
@@ -199,9 +232,9 @@ final class AeSupply implements IItemSource, AutoCloseable {
 
     @Override
     public boolean takeAll(ItemStack stack, boolean simulate) {
-        probe=null;
+        probe = null;
         if (stack == null || stack.getItem() == null || stack.stackSize <= 0) throw new IllegalArgumentException();
-        if(disallowed(stack))return false;
+        if (disallowed(stack)) return false;
         if (stack.stackSize == 1) return takeOne(stack, simulate);
         if (extended == null) return IItemSource.super.takeAll(stack, simulate);
         // Native exact extraction may take a partial amount. Check availability first.
@@ -244,6 +277,7 @@ final class AeSupply implements IItemSource, AutoCloseable {
 
     /** InventoryUtility removes exhausted stacks through Iterator.remove(). */
     private static final class MainSlots implements Iterator<ItemStack> {
+
         private final InventoryPlayer inventory;
         private int next;
         private int last = -1;

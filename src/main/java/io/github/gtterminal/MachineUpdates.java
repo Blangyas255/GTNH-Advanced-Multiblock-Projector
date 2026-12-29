@@ -3,6 +3,7 @@ package io.github.gtterminal;
 import java.lang.reflect.Method;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+
 import net.minecraft.block.Block;
 import net.minecraft.world.World;
 
@@ -13,101 +14,135 @@ import net.minecraft.world.World;
  * intercepted. A partial/cancelled operation also sends every seed back to GT5.
  */
 public final class MachineUpdates {
-    private static final ThreadLocal<MachineUpdates> ACTIVE=new ThreadLocal<>();
-    private static final int CAPACITY=24576;
-    private static final Logger LOG=Logger.getLogger("gtterminal");
+
+    private static final ThreadLocal<MachineUpdates> ACTIVE = new ThreadLocal<>();
+    private static final int CAPACITY = 24576;
+    private static final Logger LOG = Logger.getLogger("gtterminal");
     private final World world;
-    private int x,y,z,count;
-    private boolean removing,disabled;
+    private int x, y, z, count;
+    private boolean removing, disabled;
     private int[] seeds;
     private Object manager;
-    private Method enabled,local,send;
-    private MachineUpdates(World world){ this.world=world; }
+    private Method enabled, local, send;
 
-    static MachineUpdates forTarget(World world,Object owner) {
-        if(world==null || world.isRemote || owner==null || Boolean.getBoolean("gtterminal.disableBatchUpdates"))
+    private MachineUpdates(World world) {
+        this.world = world;
+    }
+
+    static MachineUpdates forTarget(World world, Object owner) {
+        if (world == null || world.isRemote || owner == null || Boolean.getBoolean("gtterminal.disableBatchUpdates"))
             return null;
-        String name=owner.getClass().getName();
-        if(!"com.science.gtnl.common.machine.multiblock.LapotronChip".equals(name)
-                && !"com.science.gtnl.common.machine.multiblock.RealArtificialStar".equals(name))return null;
+        String name = owner.getClass()
+            .getName();
+        if (!"com.science.gtnl.common.machine.multiblock.LapotronChip".equals(name)
+            && !"com.science.gtnl.common.machine.multiblock.RealArtificialStar".equals(name)) return null;
         return new MachineUpdates(world);
     }
+
     // Do this only once the first real callbacks have already queued their updates.
     // The queue and the contents of the set are entirely owned by GT. Reserving space on
     // its live fastutil set saves repeated buffer growth during a six-figure operation.
-    static void reserve(World w,int size){
-        if(size<32768||size>262144||w.isRemote||Boolean.getBoolean("gtterminal.disableBatchUpdates"))return;
-        try{
-            Object proxy=Class.forName("gregtech.GTMod").getField("proxy").get(null);
-            Object manager=proxy.getClass().getMethod("getRunnableUpdateManager").invoke(proxy);
-            Class<?> type=manager.getClass();
-            if(!"gregtech.api.threads.RunnableUpdateManager".equals(type.getName()))return;
-            java.lang.reflect.Field field=type.getDeclaredField("machineUpdates");
+    static void reserve(World w, int size) {
+        if (size < 32768 || size > 262144 || w.isRemote || Boolean.getBoolean("gtterminal.disableBatchUpdates")) return;
+        try {
+            Object proxy = Class.forName("gregtech.GTMod")
+                .getField("proxy")
+                .get(null);
+            Object manager = proxy.getClass()
+                .getMethod("getRunnableUpdateManager")
+                .invoke(proxy);
+            Class<?> type = manager.getClass();
+            if (!"gregtech.api.threads.RunnableUpdateManager".equals(type.getName())) return;
+            java.lang.reflect.Field field = type.getDeclaredField("machineUpdates");
             field.setAccessible(true);
-            Object handler=((java.util.Map<?,?>)field.get(manager)).get(w);
-            if(handler==null || !"gregtech.api.threads.RunnableMachineUpdate".equals(handler.getClass().getName()))return;
-            field=handler.getClass().getDeclaredField("visited");field.setAccessible(true);
-            Object seen=field.get(handler);
-            if("it.unimi.dsi.fastutil.longs.LongOpenHashSet".equals(seen.getClass().getName())
-                && ((java.util.Set<?>)seen).size()>=64)
-                seen.getClass().getMethod("ensureCapacity",int.class).invoke(seen,Math.min(300000,size+(size>>1)));
-        }catch(ReflectiveOperationException|RuntimeException|LinkageError skip){}
+            Object handler = ((java.util.Map<?, ?>) field.get(manager)).get(w);
+            if (handler == null || !"gregtech.api.threads.RunnableMachineUpdate".equals(
+                handler.getClass()
+                    .getName()))
+                return;
+            field = handler.getClass()
+                .getDeclaredField("visited");
+            field.setAccessible(true);
+            Object seen = field.get(handler);
+            if ("it.unimi.dsi.fastutil.longs.LongOpenHashSet".equals(
+                seen.getClass()
+                    .getName())
+                && ((java.util.Set<?>) seen).size() >= 64)
+                seen.getClass()
+                    .getMethod("ensureCapacity", int.class)
+                    .invoke(seen, Math.min(300000, size + (size >> 1)));
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError skip) {}
     }
-    void begin(int x,int y,int z,boolean removing) {
-        this.x=x; this.y=y; this.z=z; this.removing=removing;
-        if(ACTIVE.get()!=null)throw new IllegalStateException("Nested terminal update");
+
+    void begin(int x, int y, int z, boolean removing) {
+        this.x = x;
+        this.y = y;
+        this.z = z;
+        this.removing = removing;
+        if (ACTIVE.get() != null) throw new IllegalStateException("Nested terminal update");
         ACTIVE.set(this);
     }
-    void end(){
+
+    void end() {
         ACTIVE.remove();
-        if(count>=CAPACITY)flush();
+        if (count >= CAPACITY) flush();
     }
-    public static boolean queue(Object sender,World w,int x,int y,int z) {
-        MachineUpdates scope=ACTIVE.get();
-        if(scope==null || scope.disabled || scope.world!=w || scope.x!=x || scope.y!=y || scope.z!=z
-                || scope.count>=CAPACITY)return false;
+
+    public static boolean queue(Object sender, World w, int x, int y, int z) {
+        MachineUpdates scope = ACTIVE.get();
+        if (scope == null || scope.disabled
+            || scope.world != w
+            || scope.x != x
+            || scope.y != y
+            || scope.z != z
+            || scope.count >= CAPACITY) return false;
         try {
-            Block b=w.getBlock(x,y,z);
-            String type=b.getClass().getName();
-            if(!((scope.removing && b==net.minecraft.init.Blocks.air)
+            Block b = w.getBlock(x, y, z);
+            String type = b.getClass()
+                .getName();
+            if (!((scope.removing && b == net.minecraft.init.Blocks.air)
                 || type.startsWith("gregtech.common.blocks.BlockCasings")
-                || type.startsWith("com.science.gtnl.common.block.casings.")))return false;
-            if(w.getTileEntity(x,y,z)!=null)return false;
-            if(scope.manager==null){
-                Class<?> c=sender.getClass();
-                scope.send=c.getMethod("setMachineUpdateValues",World.class,int.class,int.class,int.class);
-                scope.enabled=c.getMethod("isEnabled");
-                scope.local=c.getMethod("isCurrentThreadEnabled");
-                scope.manager=sender;
-                scope.seeds=new int[CAPACITY*3];
+                || type.startsWith("com.science.gtnl.common.block.casings."))) return false;
+            if (w.getTileEntity(x, y, z) != null) return false;
+            if (scope.manager == null) {
+                Class<?> c = sender.getClass();
+                scope.send = c.getMethod("setMachineUpdateValues", World.class, int.class, int.class, int.class);
+                scope.enabled = c.getMethod("isEnabled");
+                scope.local = c.getMethod("isCurrentThreadEnabled");
+                scope.manager = sender;
+                scope.seeds = new int[CAPACITY * 3];
             }
-            if(scope.manager!=sender || !(Boolean)scope.enabled.invoke(sender)
-                    || !(Boolean)scope.local.invoke(sender))return false;
-            int i=scope.count*3;
-            scope.seeds[i]=x; scope.seeds[i+1]=y; scope.seeds[i+2]=z;
+            if (scope.manager != sender || !(Boolean) scope.enabled.invoke(sender)
+                || !(Boolean) scope.local.invoke(sender)) return false;
+            int i = scope.count * 3;
+            scope.seeds[i] = x;
+            scope.seeds[i + 1] = y;
+            scope.seeds[i + 2] = z;
             scope.count++;
             return true;
-        }catch(ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
-            scope.disabled=true;
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException unsupported) {
+            scope.disabled = true;
             return false;
         }
     }
-    void flush(){
-        if(count==0)return;
-        int i=0;
+
+    void flush() {
+        if (count == 0) return;
+        int i = 0;
         try {
-            for(;i<count*3;i+=3)
-                send.invoke(manager,world,seeds[i],seeds[i+1],seeds[i+2]);
-        }catch(ReflectiveOperationException | LinkageError | RuntimeException e) {
-            disabled=true;
-            LOG.log(Level.WARNING,"Could not forward GT5 updates, returning to native updates",e);
+            for (; i < count * 3; i += 3) send.invoke(manager, world, seeds[i], seeds[i + 1], seeds[i + 2]);
+        } catch (ReflectiveOperationException | LinkageError | RuntimeException e) {
+            disabled = true;
+            LOG.log(Level.WARNING, "Could not forward GT5 updates, returning to native updates", e);
             try {
-                Method fallback=Class.forName("gregtech.api.GregTechAPI").getMethod("causeMachineUpdate",
-                    World.class,int.class,int.class,int.class);
-                for(;i<count*3;i+=3)fallback.invoke(null,world,seeds[i],seeds[i+1],seeds[i+2]);
-            } catch(ReflectiveOperationException | LinkageError | RuntimeException failure){
-                LOG.log(Level.SEVERE,"GT5 rejected machine update replay",failure);
+                Method fallback = Class.forName("gregtech.api.GregTechAPI")
+                    .getMethod("causeMachineUpdate", World.class, int.class, int.class, int.class);
+                for (; i < count * 3; i += 3) fallback.invoke(null, world, seeds[i], seeds[i + 1], seeds[i + 2]);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException failure) {
+                LOG.log(Level.SEVERE, "GT5 rejected machine update replay", failure);
             }
-        }finally{count=0;}
+        } finally {
+            count = 0;
+        }
     }
 }
