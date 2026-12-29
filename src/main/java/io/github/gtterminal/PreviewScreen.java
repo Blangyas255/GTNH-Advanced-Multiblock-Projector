@@ -241,8 +241,8 @@ final class PreviewScreen extends TerminalWindow {
             int[] ids = new int[length];
             for (int i = 0; i < length; i++) {
                 ItemStack s = data.groups.get(start + i).stack;
-                if (s != null && s.getMetadata() >= 0 && s.getMetadata() < 32767 && !s.hasTagCompound())
-                    ids[i] = net.minecraft.item.Item.getIdFromItem(s.getItem()) << 16 | s.getMetadata();
+                if (s != null && s.getItemDamage() >= 0 && s.getItemDamage() < 32767 && !s.hasTagCompound())
+                    ids[i] = net.minecraft.item.Item.getIdFromItem(s.getItem()) << 16 | s.getItemDamage();
             }
             first = start;
             query = StockView.ask(menu.windowId, ids);
@@ -962,7 +962,7 @@ final class PreviewScreen extends TerminalWindow {
     }
 
     @Override
-    protected void mouseReleased(int x, int y, int button) {
+    protected void mouseMovedOrUp(int x, int y, int button) {
         if (tiers.release(x, y, button)) {
             drag = jumping = false;
             return;

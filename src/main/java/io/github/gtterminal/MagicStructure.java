@@ -133,7 +133,7 @@ final class MagicStructure implements ISurvivalConstructable {
     }
 
     private boolean loaded() {
-        World w = anchor.getWorld();
+        World w = anchor.getWorldObj();
         int r = BLOOD.equals(id) ? 11 : 1;
         for (int x = -r; x <= r; x++) for (int z = -r; z <= r; z++)
             if (!w.blockExists(anchor.xCoord + x, anchor.yCoord, anchor.zCoord + z)) return false;
@@ -185,7 +185,7 @@ final class MagicStructure implements ISurvivalConstructable {
     void afterEdit() {
         if (!BLOOD.equals(id)) return;
         try {
-            World w = anchor.getWorld();
+            World w = anchor.getWorldObj();
             if (w == null || w.isRemote || !loaded() || busy()) return;
             Class<?> type = anchor.getClass();
             if (((Number) type.getMethod("getCurrentBlood")
@@ -204,9 +204,8 @@ final class MagicStructure implements ISurvivalConstructable {
         if (BLOOD.equals(id)) return Math.min(offsets.length, ((Number) test.invoke(anchor)).intValue());
         if (PLATE.equals(id)) return (Boolean) test.invoke(anchor) ? 1 : 0;
         if (activated()) return 2;
-        return (Boolean) test.invoke(null, anchor.getWorld(), anchor.xCoord - 1, anchor.yCoord - 2, anchor.zCoord - 1)
-            ? 1
-            : 0;
+        return (Boolean) test
+            .invoke(null, anchor.getWorldObj(), anchor.xCoord - 1, anchor.yCoord - 2, anchor.zCoord - 1) ? 1 : 0;
     }
 
     java.util.List<TerminalWalk.Part> layout(ItemStack trigger) {
@@ -283,7 +282,7 @@ final class MagicStructure implements ISurvivalConstructable {
                 anchor,
                 trigger,
                 piece(i),
-                anchor.getWorld(),
+                anchor.getWorldObj(),
                 ExtendedFacing.DEFAULT,
                 anchor.xCoord,
                 anchor.yCoord,
@@ -310,7 +309,7 @@ final class MagicStructure implements ISurvivalConstructable {
                 anchor,
                 trigger,
                 piece(i),
-                anchor.getWorld(),
+                anchor.getWorldObj(),
                 ExtendedFacing.DEFAULT,
                 anchor.xCoord,
                 anchor.yCoord,

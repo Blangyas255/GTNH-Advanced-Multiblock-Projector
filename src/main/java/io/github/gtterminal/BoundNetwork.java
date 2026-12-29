@@ -140,7 +140,7 @@ final class BoundNetwork implements AeSupply.Direct {
 
     boolean drawReady() {
         try {
-            return player.worldObj == tile.getWorld()
+            return player.worldObj == tile.getWorldObj()
                 && player.worldObj.canMineBlock(player, tile.xCoord, tile.yCoord, tile.zCoord)
                 && player.canPlayerEdit(tile.xCoord, tile.yCoord, tile.zCoord, face.ordinal(), player.getHeldItem())
                 && route(false) != null;
@@ -281,7 +281,7 @@ final class BoundNetwork implements AeSupply.Direct {
     }
 
     private boolean probe(ItemStack stack) {
-        int m = stack.getMetadata();
+        int m = stack.getItemDamage();
         if (!readAhead || disabled
             || m < 0
             || m > 15

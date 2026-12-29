@@ -8,7 +8,7 @@ public class ItemStack {
     public ItemStack(Item i, int qty, int dmg) { item=i; stackSize=qty; meta=dmg; }
     public Item getItem() { return item; }
     public boolean hasTagCompound() { return stackTagCompound!=null; }
-    public int getMetadata() { return meta; }
+    public int getItemDamage() { return meta; }
     public void setTagCompound(NBTTagCompound tag) { stackTagCompound=tag; }
     public ItemStack copy() {
         ItemStack clone = new ItemStack(item,stackSize,meta);

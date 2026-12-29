@@ -28,15 +28,15 @@ import cpw.mods.fml.relauncher.SideOnly;
 final class PreviewMaterial {
 
     static boolean real(ItemStack s) {
-        if (s == null || !(s.getItem() instanceof ItemBlock) || s.getMetadata() < 0 || s.getMetadata() >= 32767)
+        if (s == null || !(s.getItem() instanceof ItemBlock) || s.getItemDamage() < 0 || s.getItemDamage() >= 32767)
             return false;
         Block b = Block.getBlockFromItem(s.getItem());
         if (b == null || b == Blocks.air || b == StructureLibAPI.getBlockHint()) return false;
-        if (s.getMetadata() <= 15 || machine(b)) return true;
+        if (s.getItemDamage() <= 15 || machine(b)) return true;
         // A frame's item damage identifies its material. Other providers may
         // also use extended variants. Require a reversible item/block mapping.
         try {
-            ItemStack v = Ingredient.worldCost(b, s.getMetadata());
+            ItemStack v = Ingredient.worldCost(b, s.getItemDamage());
             return v != null && v.isItemEqual(s);
         } catch (RuntimeException | LinkageError bad) {
             return false;
@@ -53,7 +53,7 @@ final class PreviewMaterial {
                 return null;
             Object mat = b.getClass()
                 .getMethod("getMaterial", int.class)
-                .invoke(null, s.getMetadata());
+                .invoke(null, s.getItemDamage());
             if (mat != null) return ((short[]) mat.getClass()
                 .getField("mRGBa")
                 .get(mat)).clone();
@@ -89,7 +89,7 @@ final class PreviewMaterial {
             Block b = Block.getBlockFromItem(s.getItem());
             boolean gt = machine(b);
             IIcon[] faces = new IIcon[6];
-            for (int i = 0; i < 6; i++) faces[i] = b.getIcon(i, gt ? 0 : s.getMetadata());
+            for (int i = 0; i < 6; i++) faces[i] = b.getIcon(i, gt ? 0 : s.getItemDamage());
             if (gt) machineFaces(s, faces);
             for (IIcon f : faces) if (f == null) return null;
             if (!hint(faces)) return faces;
@@ -102,7 +102,7 @@ final class PreviewMaterial {
     private static void machineFaces(ItemStack item, IIcon[] faces) {
         try {
             Object[] table = Machines.table();
-            int id = item.getMetadata();
+            int id = item.getItemDamage();
             if (id < 1 || id >= table.length || table[id] == null) return;
             Object m = table[id];
             Class<?> tile = Class.forName("gregtech.api.interfaces.tileentity.IGregTechTileEntity");
@@ -236,7 +236,7 @@ final class PreviewMaterial {
             if (!real(s)) continue;
             if (hatch) {
                 if (port == null) port = s;
-                if (preferred > 0 && s.getMetadata() == preferred && machine(Block.getBlockFromItem(s.getItem())))
+                if (preferred > 0 && s.getItemDamage() == preferred && machine(Block.getBlockFromItem(s.getItem())))
                     preferredMatch = s;
             } else if (casing == null) casing = s;
         }

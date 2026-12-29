@@ -79,7 +79,7 @@ final class TemplateLibrary {
                     .getClass()
                     .getName()))
             return;
-        int id = item.getMetadata();
+        int id = item.getItemDamage();
         PreviewMesh prev = recent.remove(id);
         if (prev != null) {
             total -= prev.size();
@@ -172,7 +172,7 @@ final class TemplateLibrary {
         Blueprint.State state = Blueprint.latest;
         if (!armed() || state == null || mc.thePlayer == null || mc.theWorld == null) return;
         if (mc.objectMouseOver != null
-            && mc.objectMouseOver.typeOfHit != net.minecraft.util.MovingObjectPosition$MovingObjectType.MISS) return;
+            && mc.objectMouseOver.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.MISS) return;
         Blueprint.sight(state, BlueprintGeometry.aim(mc.thePlayer), sequence);
     }
 
@@ -212,7 +212,7 @@ final class TemplateLibrary {
             z = state.z + n.z;
         } else {
             net.minecraft.util.MovingObjectPosition aim = mc.objectMouseOver;
-            if (aim == null || aim.typeOfHit != net.minecraft.util.MovingObjectPosition$MovingObjectType.BLOCK) {
+            if (aim == null || aim.typeOfHit != net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK) {
                 int[] p = BlueprintGeometry.aim(mc.thePlayer);
                 x = p[0];
                 y = p[1];
@@ -507,8 +507,8 @@ final class TemplateLibrary {
             IIcon[] icons = new IIcon[6];
             Block b = Block.getBlockFromItem(s.getItem());
             try {
-                if (b != null && b != Blocks.air && s.getMetadata() >= 0 && s.getMetadata() < 16)
-                    for (int side = 0; side < 6; side++) icons[side] = b.getIcon(side, s.getMetadata());
+                if (b != null && b != Blocks.air && s.getItemDamage() >= 0 && s.getItemDamage() < 16)
+                    for (int side = 0; side < 6; side++) icons[side] = b.getIcon(side, s.getItemDamage());
             } catch (RuntimeException | LinkageError bad) {}
             for (int side = 0; side < 6; side++)
                 if (icons[side] == null) icons[side] = Blocks.iron_block.getIcon(side, 0);

@@ -101,7 +101,7 @@ abstract class TerminalWindow extends GuiContainer {
             GL11.glPushMatrix();
             try {
                 GL11.glTranslatef(-guiLeft, -guiTop, 0);
-                drawHoveringText(tip, mx, my);
+                func_146283_a(tip, mx, my);
             } finally {
                 GL11.glPopMatrix();
             }

@@ -66,7 +66,7 @@ final class ChoicePanel {
         affected = d.mesh.affected(hit);
         group = d.groups.get(hit.group);
         machine = BuildManager.resolve(w.menu.controller, w.menu.side);
-        world = w.menu.controller.getWorld();
+        world = w.menu.controller.getWorldObj();
         this.trigger = trigger;
         Settings.forController(trigger, machine);
         env = AutoPlaceEnvironment
@@ -175,7 +175,7 @@ final class ChoicePanel {
         Block b = Block.getBlockFromItem(group.stack.getItem());
         String name = machine.getClass()
             .getName();
-        Option o = StructureMaterials.mappedTier(name, e, b, group.stack.getMetadata());
+        Option o = StructureMaterials.mappedTier(name, e, b, group.stack.getItemDamage());
         if (o != null) return o;
         if (b != null) {
             String type = b.getClass()
@@ -303,7 +303,7 @@ final class ChoicePanel {
             int[] ids = new int[Math.min(rows.size() - page * perPage, perPage)];
             for (int i = 0; i < ids.length; i++) {
                 ItemStack s = rows.get(i + page * perPage).stack;
-                ids[i] = (Item.getIdFromItem(s.getItem()) << 16) | s.getMetadata();
+                ids[i] = (Item.getIdFromItem(s.getItem()) << 16) | s.getItemDamage();
             }
             request = StockView.ask(w.menu.windowId, ids);
             until = now + 46;
@@ -344,7 +344,7 @@ final class ChoicePanel {
         for (int i = 0; i < perPage && i + page * perPage < rows.size(); i++) {
             Row entry = rows.get(i + page * perPage);
             int a = ox + i % 9 * 18, b = oy + i / 9 * 18;
-            boolean preference = entry.hatch && entry.stack.getMetadata() == w.menu.preferred;
+            boolean preference = entry.hatch && entry.stack.getItemDamage() == w.menu.preferred;
             boolean current = entry.stack.isItemEqual(group.stack) || preference;
             w.slot(entry.stack, a, b, 1, current);
             if (preference) TerminalWindow.outline(a, b, 18, 18, 0xf9bd17);
@@ -410,7 +410,7 @@ final class ChoicePanel {
             String name = r.stack.getDisplayName()
                 .toLowerCase(java.util.Locale.ROOT)
                 .replace(" ", "");
-            if (name.contains(q) || String.valueOf(r.stack.getMetadata())
+            if (name.contains(q) || String.valueOf(r.stack.getItemDamage())
                 .equals(q)) rows.add(r);
         }
         page = 0;
@@ -466,7 +466,7 @@ final class ChoicePanel {
                     return false;
                 }
                 if (r.hatch) {
-                    int id = r.stack.getMetadata();
+                    int id = r.stack.getItemDamage();
                     if (Settings.port(id) != null) {
                         if (id == w.menu.preferred) id = 0;
                         int base = TierChoice.BASE;

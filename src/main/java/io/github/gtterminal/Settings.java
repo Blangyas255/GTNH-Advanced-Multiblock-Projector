@@ -179,7 +179,7 @@ final class Settings {
             if (block == null || !block.getClass()
                 .getName()
                 .equals("gregtech.common.blocks.BlockCasings5")) continue;
-            int meta = stack.getMetadata();
+            int meta = stack.getItemDamage();
             if (meta >= 0 && meta < TIER_BY_META.length) totals[TIER_BY_META[meta]] += stack.stackSize;
         }
         int best = 0;

@@ -34,8 +34,8 @@ final class PreviewBookmarks {
             PreviewData.Group g = data.groups.get(i);
             if (g.needed <= 0) continue;
             if (g.stack == null || g.stack.getItem() == null
-                || g.stack.getMetadata() < 0
-                || g.stack.getMetadata() >= 32767
+                || g.stack.getItemDamage() < 0
+                || g.stack.getItemDamage() >= 32767
                 || remote && g.stack.hasTagCompound()) {
                 marks.unknown++;
                 continue;

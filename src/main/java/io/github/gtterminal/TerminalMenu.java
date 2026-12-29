@@ -211,8 +211,8 @@ final class TerminalMenu extends Container {
     }
 
     @Override
-    public void onCraftGuiOpened(ICrafting c) {
-        super.onCraftGuiOpened(c);
+    public void addCraftingToCrafters(ICrafting c) {
+        super.addCraftingToCrafters(c);
         if (prompt != null) {
             prompt.sync(this, c);
             return;
@@ -270,7 +270,7 @@ final class TerminalMenu extends Container {
         return owner == p && validHand(p, slot)
             && Settings.ultimate(p.getHeldItem()) == ultimate
             && (side < 0 || (controller != null && !controller.isInvalid()
-                && controller.getWorld() == p.worldObj
+                && controller.getWorldObj() == p.worldObj
                 && p.getDistanceSq(x + .5, y + .5, z + .5) <= 64
                 && p.worldObj.blockExists(x, y, z)
                 && p.worldObj.getTileEntity(x, y, z) == controller));

@@ -175,8 +175,8 @@ final class StructureMaterials {
             for (Option o : SPACE_OPTIONS) if (element.getChannels()
                 .contains(o.key)) {
                     ItemStack sample = example(o, 1, owner);
-                    if (sample != null && Block.getBlockFromItem(sample.getItem()) == b && meta == sample.getMetadata())
-                        return o;
+                    if (sample != null && Block.getBlockFromItem(sample.getItem()) == b
+                        && meta == sample.getItemDamage()) return o;
                     return tier(b, meta) == o ? o : null;
                 }
             return null;

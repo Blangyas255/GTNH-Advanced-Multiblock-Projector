@@ -178,7 +178,7 @@ final class PreparedStructure {
                     ItemStack sample = StructureMaterials
                         .example(o, Settings.read(trigger, o), StructureMaterials.STAR);
                     return sample != null && Block.getBlockFromItem(sample.getItem()) == block
-                        && sample.getMetadata() == m;
+                        && sample.getItemDamage() == m;
                 case 'B':
                     return type.equals("gtnhlanth.common.block.BlockCasing") && m == 0;
                 case 'C':
@@ -224,7 +224,7 @@ final class PreparedStructure {
     private boolean candidate(int letter, ItemStack stack) {
         if (stack == null || stack.hasTagCompound() || !(stack.getItem() instanceof ItemBlock)) return false;
         Block block = Block.getBlockFromItem(stack.getItem());
-        int m = stack.getMetadata();
+        int m = stack.getItemDamage();
         if (block == null || block == Blocks.air
             || block.hasTileEntity()
             || m < 0

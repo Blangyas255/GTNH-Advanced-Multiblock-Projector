@@ -183,7 +183,7 @@ public final class UltimateWork {
     }
 
     private static void record(int[] data, Change c) {
-        int f = net.minecraft.item.Item.getIdFromItem(c.old.getItem()), meta = c.old.getMetadata();
+        int f = net.minecraft.item.Item.getIdFromItem(c.old.getItem()), meta = c.old.getItemDamage();
         int t = c.target == null ? 0 : net.minecraft.item.Item.getIdFromItem(c.target.getItem());
         for (int j = data[7]; j < 64; j++) {
             int k = 8 + 6 * j;
@@ -273,7 +273,7 @@ public final class UltimateWork {
                 && te.xCoord == x
                 && te.yCoord == y
                 && te.zCoord == z
-                && te.getWorld() == w
+                && te.getWorldObj() == w
                 && w.blockExists(x, y, z)
                 && w.getBlock(x, y, z) == b
                 && w.getBlockMetadata(x, y, z) == meta
@@ -388,7 +388,8 @@ public final class UltimateWork {
                 StructuralPart part = StructuralPart.beacon(t, d.b, d.meta);
                 if (part == null) part = magic == null ? StructuralPart.hatch(t, d.b, p) : magic.device(t, d.b, d.meta);
                 deferred.add(d);
-                if (part == null || part.port != (d.portId > 0) || (part.port && part.item.getMetadata() != d.portId)) {
+                if (part == null || part.port != (d.portId > 0)
+                    || (part.port && part.item.getItemDamage() != d.portId)) {
                     keep(2, d.b, d.meta, d.x, d.y, d.z);
                     continue;
                 }
@@ -856,10 +857,10 @@ public final class UltimateWork {
         ItemStack item = values[meta];
         if (item != null && item.stackSize == 1
             && !item.hasTagCompound()
-            && item.getMetadata() == meta
+            && item.getItemDamage() == meta
             && item.getItem() == net.minecraft.item.Item.getItemFromBlock(b)) return item;
         item = new ItemStack(b, 1, meta);
-        if (item.getItem() instanceof ItemBlock && !item.hasTagCompound() && item.getMetadata() == meta)
+        if (item.getItem() instanceof ItemBlock && !item.hasTagCompound() && item.getItemDamage() == meta)
             values[meta] = item;
         return item;
     }
@@ -1031,7 +1032,7 @@ public final class UltimateWork {
                     if (candidate == null || !(candidate.getItem() instanceof ItemBlock) || candidate.hasTagCompound())
                         continue;
                     Block next = Block.getBlockFromItem(candidate.getItem());
-                    int damage = candidate.getMetadata();
+                    int damage = candidate.getItemDamage();
                     boolean mapped = chip || star;
                     ItemStack expected = mapped ? StructureMaterials.example(option, level, kind) : null;
                     if (specialized != null
@@ -1080,7 +1081,7 @@ public final class UltimateWork {
             before = source;
             from = meta;
             after = target == null ? Blocks.air : Block.getBlockFromItem(target.getItem());
-            to = target == null ? 0 : target.getMetadata();
+            to = target == null ? 0 : target.getItemDamage();
         }
 
         boolean matches(World world, boolean changed) {

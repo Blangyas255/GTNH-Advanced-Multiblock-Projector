@@ -22,7 +22,9 @@ final class NeiBookmarks {
 
     void add(ItemStack source, int deficit) {
         if (deficit <= 0) return;
-        if (source == null || source.getItem() == null || source.getMetadata() < 0 || source.getMetadata() >= 32767) {
+        if (source == null || source.getItem() == null
+            || source.getItemDamage() < 0
+            || source.getItemDamage() >= 32767) {
             unknown++;
             return;
         }

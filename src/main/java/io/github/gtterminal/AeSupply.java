@@ -59,7 +59,7 @@ final class AeSupply implements IItemSource, AutoCloseable {
 
     private boolean disallowed(ItemStack stack) {
         if (gt == null || stack == null || stack.getItem() != gt) return false;
-        int i = stack.getMetadata();
+        int i = stack.getItemDamage();
         return i > 0 && i < machines.length && port.isInstance(machines[i]);
     }
 
@@ -131,7 +131,7 @@ final class AeSupply implements IItemSource, AutoCloseable {
         if (simulate && stack == probe
             && stack.getItem() == probeItem
             && !stack.hasTagCompound()
-            && stack.getMetadata() == probeMeta) {
+            && stack.getItemDamage() == probeMeta) {
             probe = null;
             return true;
         }
@@ -143,7 +143,7 @@ final class AeSupply implements IItemSource, AutoCloseable {
             if (!simulate && found) consumed++;
             if (visiting && found && simulate && !stack.hasTagCompound()) {
                 probe = stack;
-                probeMeta = stack.getMetadata();
+                probeMeta = stack.getItemDamage();
                 probeItem = stack.getItem();
             }
         } else found = findLocal(ItemStackPredicate.from(stack, NBTMode.EXACT), simulate, false) != null;

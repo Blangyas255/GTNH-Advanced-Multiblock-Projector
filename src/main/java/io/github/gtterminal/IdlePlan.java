@@ -61,7 +61,7 @@ final class IdlePlan {
             || tile.isInvalid()
             || side < 0
             || side > 5
-            || tile.getWorld() != p.worldObj) return;
+            || tile.getWorldObj() != p.worldObj) return;
         try {
             Slot old = slots.get(p);
             if (old != null && !afterRemoval && old.job.tile == tile && old.job.valid(p)) return;

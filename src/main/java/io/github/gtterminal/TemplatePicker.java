@@ -83,7 +83,7 @@ final class TemplatePicker {
         for (int i = 0; i < 6 && page * 6 + i < rows.size(); i++) {
             ChoicePanel.Row r = rows.get(page * 6 + i);
             int a = x + 9 + i * 18, b = y + 45;
-            boolean on = r.hatch && node.port > 1 ? r.stack.getMetadata() == node.port - 1
+            boolean on = r.hatch && node.port > 1 ? r.stack.getItemDamage() == node.port - 1
                 : r.stack.isItemEqual(hit.sample);
             try {
                 w.slot(r.stack, a, b, 1, on);
@@ -118,9 +118,9 @@ final class TemplatePicker {
             return true;
         }
         if (r.option != null) node.set(r.option, r.level);
-        else if (r.hatch && Settings.port(r.stack.getMetadata()) != null) {
+        else if (r.hatch && Settings.port(r.stack.getItemDamage()) != null) {
             node.set(Option.HATCH, 1);
-            node.port = node.port == r.stack.getMetadata() + 1 ? 1 : r.stack.getMetadata() + 1;
+            node.port = node.port == r.stack.getItemDamage() + 1 ? 1 : r.stack.getItemDamage() + 1;
         } else if (r.stack.isItemEqual(hit.sample) && node.port > 1) node.port = 1;
         else return true;
         edited = true;

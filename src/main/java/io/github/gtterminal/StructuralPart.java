@@ -101,7 +101,7 @@ final class StructuralPart {
                 .getName()))
             return false;
         TileEntityBeacon b = (TileEntityBeacon) te;
-        return !b.isCustomInventoryName() && b.getPrimaryEffect() == 0 && b.getSecondaryEffect() == 0 && empty(b);
+        return !b.hasCustomInventoryName() && b.getPrimaryEffect() == 0 && b.getSecondaryEffect() == 0 && empty(b);
     }
 
     private static boolean empty(IInventory v) {
@@ -117,7 +117,7 @@ final class StructuralPart {
             return meta == 1 && at instanceof IInventory && empty((IInventory) at);
         if (type.equals("thaumcraft.common.tiles.TileInfusionPillar")) return meta == 3;
         try {
-            World w = at.getWorld();
+            World w = at.getWorldObj();
             int x = at.xCoord, y = at.yCoord, z = at.zCoord;
             if (w == null || !w.blockExists(x, y, z) || w.getTileEntity(x, y, z) != at || at instanceof IInventory)
                 return false;
@@ -333,7 +333,7 @@ final class StructuralPart {
             Object m = type.getMethod("getMetaTileEntity")
                 .invoke(te);
             if (!supportedHatch(m) || !emptyBeam(m, te)) return false;
-            if (!empty((IInventory) te) || ((IInventory) te).isCustomInventoryName()
+            if (!empty((IInventory) te) || ((IInventory) te).hasCustomInventoryName()
                 || ((Number) type.getMethod("getStoredEUuncapped")
                     .invoke(te)).longValue() != 0
                 || ((Number) type.getMethod("getStoredSteam")
@@ -364,7 +364,7 @@ final class StructuralPart {
 
     boolean valid(TileEntity te) {
         if (te == null || reference.get() != te || te.isInvalid()) return false;
-        if (port) return safeHatch(te, item.getMetadata(), owner);
+        if (port) return safeHatch(te, item.getItemDamage(), owner);
         if (te instanceof TileEntityBeacon) return safeBeacon(te);
         if (!safeDevice(te, te.getBlockMetadata())) return false;
         if ("thaumcraft.common.tiles.TileOwned".equals(
@@ -374,7 +374,7 @@ final class StructuralPart {
                 String name = (String) te.getClass()
                     .getField("owner")
                     .get(te);
-                net.minecraft.entity.player.EntityPlayer online = te.getWorld()
+                net.minecraft.entity.player.EntityPlayer online = te.getWorldObj()
                     .getPlayerEntityByName(name);
                 return online != null && name.equals(online.getCommandSenderName())
                     && owner != null

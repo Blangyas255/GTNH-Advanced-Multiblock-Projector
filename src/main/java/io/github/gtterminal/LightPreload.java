@@ -128,7 +128,7 @@ final class LightPreload {
         // world is flat. The pre-commit snapshot checks this plane again along with every cell.
         boolean opaque = base >= 16 && base <= ly - 16;
         for (int i = 0; opaque && i < chunks.length; i++) for (int j = 0; j < 256; j++) {
-            if (chunks[i].getBlockLightOpacity(j & 15, base, j >> 4) < 15) {
+            if (chunks[i].func_150808_b(j & 15, base, j >> 4) < 15) {
                 opaque = false;
                 break;
             }
@@ -271,7 +271,7 @@ final class LightPreload {
     // -1 means a dynamic property could not be proven. Use native lighting then.
     private int properties(Block b, Chunk chunk, int x, int y, int z) {
         if (b == Blocks.air) return 0;
-        int op = Math.min(15, Math.max(0, chunk.getBlockLightOpacity(x, y, z)));
+        int op = Math.min(15, Math.max(0, chunk.func_150808_b(x, y, z)));
         int emit = Planes.fixed(b) ? emitted(b, colored(b) ? chunk.getBlockMetadata(x, y, z) : 0)
             : LiveEmission.read(b, world, (chunk.xPosition << 4) + x, y, (chunk.zPosition << 4) + z);
         return emit < 0 || emit > 15 ? -1 : (op << 4) | emit;
@@ -621,7 +621,7 @@ final class LightPreload {
                 if (data.newHeight[at] == data.height[at]) continue;
                 int old = data.height[at] + y0, predicted = data.newHeight[at] + y0;
                 int y = Math.max(old, Math.max(c.heightMap[j], predicted));
-                while (y > 0 && c.getBlockLightOpacity(x, y - 1, z) == 0) y--;
+                while (y > 0 && c.func_150808_b(x, y - 1, z) == 0) y--;
                 c.heightMap[j] = y;
                 c.heightMapMinimum = Math.min(c.heightMapMinimum, y);
                 c.setChunkModified();

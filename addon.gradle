@@ -1,5 +1,6 @@
 // Keep test-only Minecraft doubles off the production classpath.
 sourceSets {
+    test.java.srcDir 'src/test/junit'
     supplyTest {
         java.srcDirs = ['src/test/supply']
         compileClasspath = sourceSets.main.output + sourceSets.test.compileClasspath
@@ -7,13 +8,15 @@ sourceSets {
     }
 }
 
-tasks.register('projectorChecks', JavaExec) {
+tasks.named('test', Test) {
+    useJUnitPlatform()
+    testLogging.showStandardStreams = true
+}
+
+tasks.register('projectorChecks') {
     group = 'verification'
     description = 'Run projector layout, channel, geometry, lighting and NBT checks.'
-    dependsOn tasks.named('testClasses')
-    classpath = sourceSets.test.runtimeClasspath
-    mainClass = 'io.github.gtterminal.TerminalTest'
-    enableAssertions = true
+    dependsOn tasks.named('test')
 }
 
 tasks.register('supplyChecks', JavaExec) {

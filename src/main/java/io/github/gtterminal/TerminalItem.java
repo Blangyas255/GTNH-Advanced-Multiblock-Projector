@@ -51,7 +51,7 @@ public final class TerminalItem extends ItemConstructableTrigger {
         if (!builds.mayPrepare() || !builds.idlePlan.candidate(p, hand)) return;
         try {
             net.minecraft.util.MovingObjectPosition hit = getMovingObjectPositionFromPlayer(world, p, false);
-            if (hit != null && hit.typeOfHit == net.minecraft.util.MovingObjectPosition$MovingObjectType.BLOCK
+            if (hit != null && hit.typeOfHit == net.minecraft.util.MovingObjectPosition.MovingObjectType.BLOCK
                 && world.blockExists(hit.blockX, hit.blockY, hit.blockZ))
                 builds.idlePlan
                     .offer(p, hand, world.getTileEntity(hit.blockX, hit.blockY, hit.blockZ), hit.sideHit, false);

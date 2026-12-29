@@ -53,15 +53,40 @@ try {
         }
     }
     $cp = 'mc-dev.jar;binaries-dev.jar;sl-dev.jar;unimixins.jar;lwjgl.jar;netty.jar'
-    $sources = @(Get-Sources 'src\main\java')
+    # The standalone verifier uses vanilla MCP stable-12 names, while RFG supplies GTNH's
+    # mappings. Adapt disposable source copies only. Production SRG names are identical.
+    $aliases = [ordered]@{
+        'getItemDamage()' = 'getMetadata()'
+        'getWorldObj()' = 'getWorld()'
+        'func_150808_b(' = 'getBlockLightOpacity('
+        'hasCustomInventoryName()' = 'isCustomInventoryName()'
+        'addCraftingToCrafters(' = 'onCraftGuiOpened('
+        'mouseMovedOrUp(' = 'mouseReleased('
+        'func_146283_a(tip,' = 'drawHoveringText(tip,'
+        'MovingObjectPosition.MovingObjectType' = 'MovingObjectPosition$MovingObjectType'
+    }
+    function Get-StandaloneJavaSources([string] $Folder) {
+        $encoding = [Text.UTF8Encoding]::new($false)
+        foreach ($file in (Get-Sources $Folder)) {
+            $text = [IO.File]::ReadAllText($file)
+            foreach ($aliasName in $aliases.Keys) {
+                $text = $text.Replace($aliasName, $aliases[$aliasName])
+            }
+            $copy = Join-Path $run ('standalone' + $file.Substring($PSScriptRoot.Length))
+            [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($copy)) | Out-Null
+            [IO.File]::WriteAllText($copy, $text, $encoding)
+            $copy
+        }
+    }
+    $sources = @(Get-StandaloneJavaSources 'src\main\java')
     Invoke-Checked javac @flags -classpath $cp -d "$run\classes" @sources
     $testcp = "$run\classes;$cp;special.jar;log4j-api.jar"
-    $tests = @(Get-Sources 'src\test\java')
+    $tests = @(Get-StandaloneJavaSources 'src\test\java')
     Invoke-Checked javac @flags -classpath $testcp -d "$run\tests" @tests
     $log = '-Dlog4j2.loggerContextFactory=org.apache.logging.log4j.simple.SimpleLoggerContextFactory'
     Invoke-Checked java $log -ea -classpath "$run\tests;$testcp" io.github.gtterminal.TerminalTest
 
-    $supply = @(Get-Sources 'src\test\supply')
+    $supply = @(Get-StandaloneJavaSources 'src\test\supply')
     Invoke-Checked javac @flags -classpath "$testcp;gtnhlib-dev.jar" -d "$run\supply" @supply
     Invoke-Checked java $log -ea -classpath "$run\supply;$testcp;gtnhlib-dev.jar" io.github.gtterminal.SupplyTest
 

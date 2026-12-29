@@ -56,7 +56,7 @@ final class MaterialRoute {
 
     private static void add(Map<Long, Count> map, ItemStack stack) {
         if (stack == null) return;
-        long key = ((long) Item.getIdFromItem(stack.getItem()) << 32) | (stack.getMetadata() & 0xffffffffL);
+        long key = ((long) Item.getIdFromItem(stack.getItem()) << 32) | (stack.getItemDamage() & 0xffffffffL);
         Count count = map.get(key);
         if (count == null) map.put(key, count = new Count(stack));
         count.n++;

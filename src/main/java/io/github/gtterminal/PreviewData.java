@@ -305,7 +305,7 @@ final class PreviewData {
             Block at = world.getBlock(x, y, z);
             ItemStack stack = controllerStack(at, world.getTileEntity(x, y, z));
             if (stack != null) {
-                int key = Item.getIdFromItem(stack.getItem()) << 16 | stack.getMetadata();
+                int key = Item.getIdFromItem(stack.getItem()) << 16 | stack.getItemDamage();
                 g = fitted.get(key);
                 if (g == null) {
                     g = new Group(groups.size(), false, label(stack, at, "unknown"), stack);
@@ -364,7 +364,7 @@ final class PreviewData {
                     if (!installed && (view == null || flexible && preferredPort > 0)) {
                         ItemStack option = PreviewMaterial
                             .sample(context, mesh.element, world, x, y, z, trigger, environment);
-                        if (option != null && (view == null || option.getMetadata() == preferredPort
+                        if (option != null && (view == null || option.getItemDamage() == preferredPort
                             && PreviewMaterial.machine(Block.getBlockFromItem(option.getItem())))) view = option;
                     }
                     if (view != null) {

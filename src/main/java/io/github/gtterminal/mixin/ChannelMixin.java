@@ -23,7 +23,7 @@ public abstract class ChannelMixin {
     @Inject(method = "withChannel", at = @At("RETURN"), cancellable = true, require = 0, remap = false)
     private static void gtterminal$inherit(ItemStack parent, String name, CallbackInfoReturnable<ItemStack> reply) {
         if (parent == null || parent != reply.getReturnValue() || !(parent.getItem() instanceof TerminalItem)) return;
-        ItemStack child = new ItemStack(parent.getItem(), parent.stackSize, parent.getMetadata());
+        ItemStack child = new ItemStack(parent.getItem(), parent.stackSize, parent.getItemDamage());
         child.setTagCompound(parent.getTagCompound());
         reply.setReturnValue(child);
     }

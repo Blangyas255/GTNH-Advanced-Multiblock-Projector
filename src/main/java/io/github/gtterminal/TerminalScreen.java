@@ -265,7 +265,7 @@ final class TerminalScreen extends TerminalWindow {
     }
 
     @Override
-    protected void mouseReleased(int mx, int my, int button) {
+    protected void mouseMovedOrUp(int mx, int my, int button) {
         if (button == 0 && draggingCount) {
             slide(mx);
             draggingCount = false;

@@ -136,7 +136,8 @@ public final class StructureFootprint {
 
     @SuppressWarnings("unchecked")
     private IStructureElement.BlocksToPlace choices(IStructureElement<?> e, int x, int y, int z, ItemStack config) {
-        return ((IStructureElement<Object>) e).getBlocksToPlace(context, tile.getWorld(), x, y, z, config.copy(), env);
+        return ((IStructureElement<Object>) e)
+            .getBlocksToPlace(context, tile.getWorldObj(), x, y, z, config.copy(), env);
     }
 
     static boolean air(IStructureElement<?> e) {
@@ -243,8 +244,8 @@ public final class StructureFootprint {
         return s != null && s.stackSize == 1
             && s.getItem() instanceof ItemBlock
             && !s.hasTagCompound()
-            && s.getMetadata() >= 0
-            && s.getMetadata() < 16
+            && s.getItemDamage() >= 0
+            && s.getItemDamage() < 16
             && Block.getBlockFromItem(s.getItem()) != Blocks.air;
     }
 }

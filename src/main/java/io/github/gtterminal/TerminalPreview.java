@@ -76,7 +76,7 @@ public final class TerminalPreview {
     static void prepare(PreviewData data, TerminalMenu menu, ItemStack trigger) {
         clear();
         if (menu.controller == null) return;
-        World w = menu.controller.getWorld();
+        World w = menu.controller.getWorldObj();
         IConstructable target = BuildManager.resolve(menu.controller, menu.side);
         if (target == null || w == null) return;
         Settings.forController(trigger, target);
@@ -155,7 +155,7 @@ public final class TerminalPreview {
 
     /** Only called on the render thread while visiting this terminal's large hologram. */
     public static boolean capture(World w, int x, int y, int z, IIcon[] icons, short[] rgba) {
-        if (!drawing || controller == null || w != controller.getWorld()) return false;
+        if (!drawing || controller == null || w != controller.getWorldObj()) return false;
         if (model != null) {
             if (insideCell && nextBlock == StructureLibAPI.getBlockHint() && nextMeta >= 0 && nextMeta < 12) {
                 if (marker == null) marker = new Marker(x, y, z, icons, rgba, nextMeta);
@@ -214,7 +214,7 @@ public final class TerminalPreview {
         TemplateLibrary.frame();
         if (controller == null) return;
         World w = Minecraft.getMinecraft().theWorld;
-        if (w == null || controller.getWorld() != w || controller.isInvalid()) {
+        if (w == null || controller.getWorldObj() != w || controller.isInvalid()) {
             clear();
             return;
         }

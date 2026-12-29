@@ -132,7 +132,7 @@ final class LayoutScene {
         if (sample != null) return sample;
         try {
             Block b = Block.getBlockFromItem(n.spec.item.getItem());
-            IIcon main = n.spec.id < 0 ? b.getIcon(1, n.spec.item.getMetadata()) : Blocks.diamond_block.getIcon(1, 0);
+            IIcon main = n.spec.id < 0 ? b.getIcon(1, n.spec.item.getItemDamage()) : Blocks.diamond_block.getIcon(1, 0);
             if (main != null) return new IIcon[] { main };
         } catch (RuntimeException | LinkageError unsupported) {}
         return new IIcon[] { Blocks.iron_block.getIcon(1, 0) };

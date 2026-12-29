@@ -27,12 +27,12 @@ final class Ingredient {
             && s.stackSize == 1
             && !s.hasTagCompound()
             && Item.getIdFromItem(s.getItem()) > 0
-            && s.getMetadata() >= 0
-            && s.getMetadata() < 32767;
+            && s.getItemDamage() >= 0
+            && s.getItemDamage() < 32767;
     }
 
     static int key(ItemStack s) {
-        return (Item.getIdFromItem(s.getItem()) << 16) | s.getMetadata();
+        return (Item.getIdFromItem(s.getItem()) << 16) | s.getItemDamage();
     }
 
     private static final class Nitor {
@@ -84,7 +84,7 @@ final class Ingredient {
         if (s.getItem() instanceof ItemBlock) {
             Block b = Block.getBlockFromItem(s.getItem());
             if (b == Blocks.air || b == StructureLibAPI.getBlockHint()) return null;
-            if (nitor(b, s.getMetadata()) || slab(b, s.getMetadata())) return worldCost(b, s.getMetadata());
+            if (nitor(b, s.getItemDamage()) || slab(b, s.getItemDamage())) return worldCost(b, s.getItemDamage());
         }
         return s;
     }
@@ -108,7 +108,7 @@ final class Ingredient {
                 if (s == null) return null;
                 if (hint != null && raw.getItem() instanceof ItemBlock
                     && Block.getBlockFromItem(raw.getItem()) == hint
-                    && raw.getMetadata() == meta) return s.copy();
+                    && raw.getItemDamage() == meta) return s.copy();
                 if (selected != null && !selected.isItemEqual(s)) return null;
                 selected = s;
             }

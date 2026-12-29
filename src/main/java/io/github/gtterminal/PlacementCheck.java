@@ -117,7 +117,7 @@ final class PlacementCheck {
             || b.getMaterial()
                 .isLiquid())
             return false;
-        if (removable(b, s.getMetadata()) || StructureMaterials.extra(b, s.getMetadata())) return true;
+        if (removable(b, s.getItemDamage()) || StructureMaterials.extra(b, s.getItemDamage())) return true;
         String name = b.getClass()
             .getName();
         return name.startsWith("gregtech.common.blocks.BlockCasings")
@@ -269,7 +269,7 @@ final class PlacementCheck {
                     throw new Reject("protected");
                 checkBefore(c);
                 Block next = c.replacement == null ? Blocks.air : Block.getBlockFromItem(c.replacement.getItem());
-                int meta = c.replacement == null ? 0 : c.replacement.getMetadata();
+                int meta = c.replacement == null ? 0 : c.replacement.getItemDamage();
                 BlockSnapshot old = BlockSnapshot.getBlockSnapshot(world, x, y, z);
                 boolean committed = false;
                 try {
