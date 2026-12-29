@@ -1,0 +1,13 @@
+[
+  {
+    "modid": "gtterminal",
+    "name": "GregTech Ultimate Terminal",
+    "description": "A configurable handheld multiblock builder for GT New Horizons. Independent implementation for StructureLib.",
+    "version": "0.6.9",
+    "mcversion": "1.7.10",
+    "authorList": ["GT Terminal contributors"],
+    "credits": "Gameplay inspired by GTMThings. Construction by StructureLib and GT5-Unofficial.",
+    "dependencies": ["structurelib", "gregtech"]
+  }
+]
+
