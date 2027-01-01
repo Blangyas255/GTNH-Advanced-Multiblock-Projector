@@ -87,7 +87,7 @@ final class TerminalShelf {
         return entry != null && active;
     }
 
-    private boolean focused() {
+    boolean focused() {
         return entry != null && entry.isFocused();
     }
 

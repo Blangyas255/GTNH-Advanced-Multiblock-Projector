@@ -15,7 +15,7 @@ $build = Join-Path $PSScriptRoot 'build'
 $run = Join-Path $build ('run-' + [Guid]::NewGuid().ToString('N').Substring(0, 8))
 $tools = Join-Path $PSScriptRoot 'tools'
 $assets = Join-Path $PSScriptRoot 'src\main\resources'
-$package = Join-Path $build 'gtterminal-0.6.9-mc1.7.10.jar'
+$package = Join-Path $build 'gtterminal-0.6.10-mc1.7.10.jar'
 $deps = (New-Item -ItemType Directory -Force -Path $DependencyCache).FullName
 foreach ($dir in 'classes','tests','supply','tools') {
     New-Item -ItemType Directory -Force -Path (Join-Path $run $dir) | Out-Null
@@ -59,6 +59,7 @@ try {
         'getItemDamage()' = 'getMetadata()'
         'getWorldObj()' = 'getWorld()'
         'func_150808_b(' = 'getBlockLightOpacity('
+        'func_150806_e(' = 'getBlockTileEntityInChunk('
         'hasCustomInventoryName()' = 'isCustomInventoryName()'
         'addCraftingToCrafters(' = 'onCraftGuiOpened('
         'mouseMovedOrUp(' = 'mouseReleased('
@@ -79,12 +80,12 @@ try {
         }
     }
     $sources = @(Get-StandaloneJavaSources 'src\main\java')
-    Invoke-Checked javac @flags -classpath $cp -d "$run\classes" @sources
+    Invoke-Checked javac @flags -classpath "$cp;special.jar" -d "$run\classes" @sources
     $testcp = "$run\classes;$cp;special.jar;log4j-api.jar"
     $tests = @(Get-StandaloneJavaSources 'src\test\java')
     Invoke-Checked javac @flags -classpath $testcp -d "$run\tests" @tests
     $log = '-Dlog4j2.loggerContextFactory=org.apache.logging.log4j.simple.SimpleLoggerContextFactory'
-    Invoke-Checked java $log -ea -classpath "$run\tests;$testcp" io.github.gtterminal.TerminalTest
+    Invoke-Checked java $log -ea -classpath "$run\tests;$testcp;$assets" io.github.gtterminal.TerminalTest
 
     $supply = @(Get-StandaloneJavaSources 'src\test\supply')
     Invoke-Checked javac @flags -classpath "$testcp;gtnhlib-dev.jar" -d "$run\supply" @supply

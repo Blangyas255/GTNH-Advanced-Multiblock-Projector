@@ -17,7 +17,7 @@ import cpw.mods.fml.common.registry.GameRegistry;
 @Mod(
     modid = AdvancedTerminal.ID,
     name = "GregTech Ultimate Terminal",
-    version = "0.6.9",
+    version = "0.6.10",
     acceptedMinecraftVersions = "[1.7.10]",
     dependencies = "required-after:structurelib@[1.4.47,);required-after:gregtech")
 public final class AdvancedTerminal {
@@ -41,7 +41,9 @@ public final class AdvancedTerminal {
 
     @Mod.EventHandler
     public void init(FMLInitializationEvent event) {
+        WorkChunks.register(this);
         StockView.register();
+        SectionNotice.register();
         FMLCommonHandler.instance()
             .bus()
             .register(BUILDS);
@@ -77,5 +79,6 @@ public final class AdvancedTerminal {
     public void stopped(FMLServerStoppedEvent event) {
         BUILDS.clear();
         StockView.clear();
+        SectionNotice.clear();
     }
 }

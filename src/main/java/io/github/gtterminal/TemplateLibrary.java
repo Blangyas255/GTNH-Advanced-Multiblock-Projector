@@ -38,6 +38,7 @@ final class TemplateLibrary {
     private static final LinkedHashMap<Integer, PreviewMesh> recent = new LinkedHashMap<>(16, .75f, true);
     private static int total;
     private static PreviewMesh queued;
+    private static java.lang.ref.WeakReference<PreviewMesh> projected;
     private static int offset;
     private static Blueprint.Node[] scene;
     private static boolean follow;
@@ -106,6 +107,7 @@ final class TemplateLibrary {
     }
 
     static void clear() {
+        LayoutScene.clearCache();
         for (PreviewMesh mesh : recent.values()) mesh.clear();
         recent.clear();
         total = 0;
@@ -113,6 +115,7 @@ final class TemplateLibrary {
     }
 
     static void stopProjection() {
+        projected = null;
         queued = null;
         scene = rotated = null;
         caption = help = null;
@@ -128,10 +131,15 @@ final class TemplateLibrary {
     static void project(PreviewMesh model, Blueprint.Node[] list, boolean armed) {
         Minecraft mc = Minecraft.getMinecraft();
         if (mc.theWorld == null || mc.thePlayer == null || model == null || list.length == 0) return;
-        Hologram.reset(mc.theWorld);
-        queued = model;
+        if (projected == null || projected.get() != model) {
+            Hologram.reset(mc.theWorld);
+            projected = new java.lang.ref.WeakReference<>(model);
+            queued = model;
+            offset = 0;
+        }
+        angle = sequence = 0;
+        sourceFace = destinationFace = null;
         scene = rotated = list;
-        offset = 0;
         follow = armed;
         if (armed) {
             Blueprint.latest = null;
@@ -315,7 +323,7 @@ final class TemplateLibrary {
             ItemStack s = item;
             title = EnumChatFormatting.getTextWithoutFormattingCodes(s.getDisplayName());
             historyKey = TemplateHistory.key(id, spec.name);
-            search = (title + " " + id + " " + spec.name).toLowerCase(java.util.Locale.ROOT);
+            search = TemplateSearch.index(title, id, spec.name);
         }
 
         PreviewMesh cached(ItemStack trigger) {
@@ -593,10 +601,11 @@ final class TemplateLibrary {
                     }
                     IStructureElement<?> e = cur.part.elements[cur.index];
                     if (cur.navigate(e)) continue;
-                    if (!samples.containsKey(e)) {
-                        IIcon[] faces = sample(e, cur.position());
-                        samples.put(e, faces);
-                        if (faces == null && Boolean.getBoolean("gtterminal.traceTemplates"))
+                    IIcon[] icon = samples.get(e);
+                    if (icon == null && !samples.containsKey(e)) {
+                        icon = sample(e, cur.position());
+                        samples.put(e, icon);
+                        if (icon == null && Boolean.getBoolean("gtterminal.traceTemplates"))
                             java.util.logging.Logger.getLogger("gtterminal")
                                 .info(
                                     "Missing template element " + owner.getClass()
@@ -605,7 +614,6 @@ final class TemplateLibrary {
                                         + e.getClass()
                                             .getName());
                     }
-                    IIcon[] icon = samples.get(e);
                     if (icon == EMPTY) {
                         cur.advance();
                         continue;
@@ -613,8 +621,9 @@ final class TemplateLibrary {
                     if (icon != null) {
                         int[] p = cur.position();
                         mesh.element = e;
-                        mesh.add(p[0], p[1], p[2], icon, colors.get(e), 0);
-                        mesh.cell(p[0], p[1], p[2]).sample = shownItems.get(e);
+                        PreviewMesh.Cell added = mesh.put(p[0], p[1], p[2], icon, colors.get(e), 0);
+                        if (added == null) partial = true;
+                        else added.sample = shownItems.get(e);
                     } else partial = true;
                     cur.advance();
                 }
@@ -624,9 +633,12 @@ final class TemplateLibrary {
             }
             mesh.element = null;
             if (mesh.anchored) {
-                mesh.add(0, 0, 0, controller, null, 0);
-                mesh.cell(0, 0, 0).sample = host;
-                if (plate) mesh.cell(0, 0, 0).plate = true;
+                PreviewMesh.Cell anchor = mesh.put(0, 0, 0, controller, null, 0);
+                if (anchor == null) partial = true;
+                else {
+                    anchor.sample = host;
+                    if (plate) anchor.plate = true;
+                }
             }
             pieces.clear();
             samples.clear();

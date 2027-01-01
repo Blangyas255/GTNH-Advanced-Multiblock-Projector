@@ -39,15 +39,129 @@ public final class PreviewMesh {
 
     private final ArrayList<Cell> cells = new ArrayList<>();
     private final IdentityHashMap<IIcon, Boolean> sprites = new IdentityHashMap<>();
-    private final IntBuffer oldScissor = BufferUtils.createIntBuffer(16);
+    private IntBuffer oldScissor;
     private IStructureCompat compat;
-    private Cell[] table = new Cell[256];
+    private Page[] table = new Page[64];
+    private int pages;
     private int lowX, lowY, lowZ, highX, highY, highZ;
     private int layer = -1, filter = -1;
     private int base = -1, capacity, built, cursor;
     private boolean ready, highlight;
+    private final StillFrame still = new StillFrame();
+
+    // Capture only the opaque model viewport before controls and tooltips are drawn.
+    // Rotation, zoom, picking, or a new display list always uses a fresh 3-D draw.
+    void drawStage(int left, int top, int width, int height, float yaw, float pitch, float zoom, int layer,
+        int filter) {
+        if (!ready || cells.size() < 8192
+            || cursor != cells.size()
+            || base <= 0
+            || inspected != null
+            || layer != this.layer
+            || filter != this.filter
+            || width <= 0
+            || height <= 0
+            || GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
+            still.valid = false;
+            draw(left, top, width, height, yaw, pitch, zoom, layer, filter);
+            return;
+        }
+        Minecraft mc = Minecraft.getMinecraft();
+        int factor = ProjectorSkin.guiScale();
+        int x = left * factor, y = mc.displayHeight - (top + height) * factor, w = width * factor, h = height * factor;
+        if (x < 0 || y < 0 || x + w > mc.displayWidth || y + h > mc.displayHeight || w > 4096 || h > 4096) {
+            still.valid = false;
+            draw(left, top, width, height, yaw, pitch, zoom, layer, filter);
+            return;
+        }
+        boolean same = still.x == x && still.y == y
+            && still.w == w
+            && still.h == h
+            && still.factor == factor
+            && still.sw == mc.displayWidth
+            && still.sh == mc.displayHeight
+            && yaw == lastYaw
+            && pitch == lastPitch
+            && still.zoom == zoom
+            && still.px == panX
+            && still.py == panY
+            && still.flip == mirrored;
+        if (!same) {
+            still.valid = false;
+            still.x = x;
+            still.y = y;
+            still.w = w;
+            still.h = h;
+            still.factor = factor;
+            still.sw = mc.displayWidth;
+            still.sh = mc.displayHeight;
+            still.zoom = zoom;
+            still.px = panX;
+            still.py = panY;
+            still.flip = mirrored;
+            draw(left, top, width, height, yaw, pitch, zoom, layer, filter);
+            return;
+        }
+        boolean copy = !still.valid || System.nanoTime() - still.stamp > 125000000L;
+        if (copy) draw(left, top, width, height, yaw, pitch, zoom, layer, filter);
+        still.paint(copy, left, top, width, height);
+    }
+
+    private static final class StillFrame {
+
+        int texture, x, y, w, h, sw, sh, factor, tw, th;
+        boolean valid, flip;
+        float zoom, px, py;
+        long stamp;
+
+        void release() {
+            valid = false;
+            if (texture != 0) GL11.glDeleteTextures(texture);
+            texture = tw = th = 0;
+        }
+
+        void paint(boolean copy, int left, int top, int width, int height) {
+            GL11.glPushAttrib(GL11.GL_ENABLE_BIT | GL11.GL_CURRENT_BIT | GL11.GL_TEXTURE_BIT);
+            try {
+                OpenGlHelper.setActiveTexture(OpenGlHelper.defaultTexUnit);
+                if (texture == 0) texture = GL11.glGenTextures();
+                GL11.glEnable(GL11.GL_TEXTURE_2D);
+                GL11.glBindTexture(GL11.GL_TEXTURE_2D, texture);
+                if (copy) {
+                    if (tw != w || th != h) {
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MIN_FILTER, GL11.GL_NEAREST);
+                        GL11.glTexParameteri(GL11.GL_TEXTURE_2D, GL11.GL_TEXTURE_MAG_FILTER, GL11.GL_NEAREST);
+                        GL11.glCopyTexImage2D(GL11.GL_TEXTURE_2D, 0, GL11.GL_RGB, x, y, w, h, 0);
+                        tw = w;
+                        th = h;
+                    } else GL11.glCopyTexSubImage2D(GL11.GL_TEXTURE_2D, 0, 0, 0, x, y, w, h);
+                    stamp = System.nanoTime();
+                    valid = true;
+                    return;
+                }
+                GL11.glDisable(GL11.GL_LIGHTING);
+                GL11.glDisable(GL11.GL_DEPTH_TEST);
+                GL11.glDisable(GL11.GL_BLEND);
+                GL11.glDisable(GL11.GL_CULL_FACE);
+                GL11.glColor4f(1, 1, 1, 1);
+                GL11.glBegin(GL11.GL_QUADS);
+                GL11.glTexCoord2f(0, 1);
+                GL11.glVertex2f(left, top);
+                GL11.glTexCoord2f(0, 0);
+                GL11.glVertex2f(left, top + height);
+                GL11.glTexCoord2f(1, 0);
+                GL11.glVertex2f(left + width, top + height);
+                GL11.glTexCoord2f(1, 1);
+                GL11.glVertex2f(left + width, top);
+                GL11.glEnd();
+            } finally {
+                GL11.glPopAttrib();
+            }
+        }
+    }
+
     private int glowLines;
-    private final float[] edges = new float[CELLS_PER_LIST * 24 * 6];
+    private float[] edges;
     private Cell inspected;
     boolean schematic;
 
@@ -85,6 +199,7 @@ public final class PreviewMesh {
     }
 
     void freeLists() {
+        still.release();
         if (base > 0) GL11.glDeleteLists(base, capacity);
         base = -1;
         cursor = built = 0;
@@ -146,7 +261,8 @@ public final class PreviewMesh {
     }
 
     Cell cell(int x, int y, int z) {
-        return table[find(x, y, z)];
+        Page page = table[find(x >> 2, y >> 2, z >> 2)];
+        return page == null ? null : page.get(x, y, z);
     }
 
     Object element;
@@ -160,6 +276,7 @@ public final class PreviewMesh {
         if (highlight == light && selected.equals(ids)) return;
         selected.clear();
         selected.or(ids);
+        still.valid = false;
         highlight = light;
         cursor = built = 0;
     }
@@ -175,24 +292,32 @@ public final class PreviewMesh {
             (x - centerX) / scale,
             (y - centerY) / scale);
         for (; ray.valid(); ray.next()) {
-            Cell c = table[find(lowX + ray.x(), lowY + ray.y(), lowZ + ray.z())];
+            Cell c = cell(lowX + ray.x(), lowY + ray.y(), lowZ + ray.z());
             if (c != null && shown(c)) return c;
         }
         return null;
-    }
-
-    void mark(int x, int y, int z, boolean socket) {
-        Cell c = table[find(x, y, z)];
-        if (c != null) c.socket = socket;
     }
 
     public PreviewMesh() {}
 
     /** Coordinates are absolute. Duplicated hints (in particular the controller) occupy one cell. */
     public void add(int x, int y, int z, IIcon[] icons, short[] rgba, int group) {
-        if (ready || icons == null || icons.length == 0) return;
-        int slot = find(x, y, z);
-        Cell cell = table[slot];
+        put(x, y, z, icons, rgba, group);
+    }
+
+    Cell put(int x, int y, int z, IIcon[] icons, short[] rgba, int group) {
+        if (ready || icons == null || icons.length == 0) return null;
+        int slot = find(x >> 2, y >> 2, z >> 2);
+        Page page = table[slot];
+        if (page == null) {
+            table[slot] = page = new Page(x >> 2, y >> 2, z >> 2);
+            if (++pages * 2 >= table.length) {
+                Page[] old = table;
+                table = new Page[old.length * 2];
+                for (Page p : old) if (p != null) table[find(p.x, p.y, p.z)] = p;
+            }
+        }
+        Cell cell = page.get(x, y, z);
         if (cell == null) {
             if (cells.isEmpty()) {
                 lowX = highX = x;
@@ -206,12 +331,9 @@ public final class PreviewMesh {
                 highY = Math.max(highY, y);
                 highZ = Math.max(highZ, z);
             }
-            table[slot] = cell = new Cell(x, y, z);
+            cell = new Cell(x, y, z);
+            page.insert(cell);
             cells.add(cell);
-            if (cells.size() * 2 >= table.length) {
-                table = new Cell[table.length * 2];
-                for (Cell c : cells) table[find(c.x, c.y, c.z)] = c;
-            }
         }
         cell.group = group;
         cell.element = element;
@@ -223,9 +345,14 @@ public final class PreviewMesh {
             Arrays.fill(cell.icons, null);
             System.arraycopy(icons, 0, cell.icons, 0, Math.min(6, icons.length));
         }
-        for (IIcon icon : cell.icons) if (icon != null) sprites.put(icon, Boolean.TRUE);
+        IIcon last = null;
+        for (IIcon icon : cell.icons) if (icon != null && icon != last) {
+            sprites.put(icon, Boolean.TRUE);
+            last = icon;
+        }
         cell.rgb = rgba == null || rgba.length < 3 ? 0xffffff
             : (rgba[0] & 255) << 16 | (rgba[1] & 255) << 8 | (rgba[2] & 255);
+        return cell;
     }
 
     public void finish() {
@@ -240,6 +367,7 @@ public final class PreviewMesh {
     }
 
     public void clear() {
+        still.release();
         if (base > 0) GL11.glDeleteLists(base, capacity);
         base = -1;
         capacity = built = cursor = 0;
@@ -249,18 +377,51 @@ public final class PreviewMesh {
         selected.clear();
         scale = 0;
         cells.clear();
-        table = new Cell[256];
+        table = new Page[64];
+        pages = 0;
         sprites.clear();
         compat = null;
     }
 
-    /** Primitive coordinate lookup avoids allocating a boxed position for each of six neighbours. */
+    // Group 4 x 4 x 4 cells in one occupancy word. Only occupied slots have a
+    // reference, ordered by bit index. Drawing and picking retain the original cells.
+    private static final class Page {
+
+        final int x, y, z;
+        private long occupied;
+        private Cell[] entries = new Cell[4];
+
+        Page(int x, int y, int z) {
+            this.x = x;
+            this.y = y;
+            this.z = z;
+        }
+
+        private static long bit(int x, int y, int z) {
+            return 1L << ((x & 3) | ((z & 3) << 2) | ((y & 3) << 4));
+        }
+
+        Cell get(int x, int y, int z) {
+            long bit = bit(x, y, z);
+            return (occupied & bit) == 0 ? null : entries[Long.bitCount(occupied & (bit - 1))];
+        }
+
+        void insert(Cell cell) {
+            long bit = bit(cell.x, cell.y, cell.z);
+            int size = Long.bitCount(occupied), at = Long.bitCount(occupied & (bit - 1));
+            if (size == entries.length) entries = Arrays.copyOf(entries, size * 2);
+            if (at < size) System.arraycopy(entries, at, entries, at + 1, size - at);
+            entries[at] = cell;
+            occupied |= bit;
+        }
+    }
+
     private int find(int x, int y, int z) {
         int hash = x * 73856093 ^ y * 19349663 ^ z * 83492791;
         int mask = table.length - 1;
         int slot = (hash ^ hash >>> 16) & mask;
         for (;;) {
-            Cell c = table[slot];
+            Page c = table[slot];
             if (c == null || c.x == x && c.y == y && c.z == z) return slot;
             slot = (slot + 1) & mask;
         }
@@ -344,6 +505,7 @@ public final class PreviewMesh {
         int y0 = Math.max(0, mc.displayHeight - (top + height) * factor);
         int y1 = Math.min(mc.displayHeight, mc.displayHeight - top * factor);
         if (GL11.glIsEnabled(GL11.GL_SCISSOR_TEST)) {
+            if (oldScissor == null) oldScissor = BufferUtils.createIntBuffer(16);
             oldScissor.clear();
             GL11.glGetInteger(GL11.GL_SCISSOR_BOX, oldScissor);
             x0 = Math.max(x0, oldScissor.get(0));
@@ -405,11 +567,11 @@ public final class PreviewMesh {
 
     private boolean shown(Cell c) {
         return (layer < 0 || c.y - lowY == layer) && (filter < 0 || c.group == filter)
-            && (selected.isEmpty() || selected.get(c.group));
+            && (selected.isEmpty() || c.group >= 0 && selected.get(c.group));
     }
 
     private boolean luminous(Cell c) {
-        return highlight && c.socket || !selected.isEmpty() && selected.get(c.group);
+        return highlight && c.socket || c.group >= 0 && !selected.isEmpty() && selected.get(c.group);
     }
 
     private boolean visibleFace(Cell c, int side) {
@@ -418,6 +580,9 @@ public final class PreviewMesh {
     }
 
     private int edges(int n, Cell c, int side, boolean single) {
+        // Most cached blueprints never draw an outline. A picked cell needs just 24 lines.
+        int capacity = (single ? 1 : CELLS_PER_LIST) * 24 * 6;
+        if (edges == null || edges.length < capacity) edges = new float[capacity];
         int x = c.x - lowX, y = c.y - lowY, z = c.z - lowZ;
         for (int j = 0; j < 4; j++) {
             int a = CORNERS[side][j], b = CORNERS[side][(j + 1) & 3];
@@ -617,7 +782,7 @@ public final class PreviewMesh {
                 for (int side = 0; side < 6; side++) {
                     IIcon icon = cell.icons[side];
                     if (icon == null) continue;
-                    Cell neighbour = table[find(cell.x + DX[side], cell.y + DY[side], cell.z + DZ[side])];
+                    Cell neighbour = cell(cell.x + DX[side], cell.y + DY[side], cell.z + DZ[side]);
                     if (neighbour != null && shown(neighbour) && neighbour.icons[side ^ 1] != null) continue;
                     boolean marked = luminous(cell);
                     int light = marked ? 255 : highlight ? SHADE[side] * 3 / 5 : SHADE[side];

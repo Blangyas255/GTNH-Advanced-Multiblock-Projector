@@ -433,7 +433,7 @@ final class PreviewScreen extends TerminalWindow {
             data.mesh.panX = offsetX;
             data.mesh.panY = offsetY;
             boolean compact = data.count < 125;
-            data.mesh.draw(left, py, stage, bottom - py, yaw, pitch, compact ? zoom * .9f : zoom, layer, -1);
+            data.mesh.drawStage(left, py, stage, bottom - py, yaw, pitch, compact ? zoom * .9f : zoom, layer, -1);
             if (map && zoom > 1) thumbnail();
             GL11.glDisable(GL11.GL_LIGHTING);
             GL11.glDisable(GL11.GL_DEPTH_TEST);

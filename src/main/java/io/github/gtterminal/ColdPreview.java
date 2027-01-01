@@ -143,8 +143,9 @@ public final class ColdPreview {
                 unresolved = true;
                 continue;
             }
-            mesh.add(h.x, h.y, h.z, faces, h.tint, 0);
-            mesh.cell(h.x, h.y, h.z).sample = h.item;
+            PreviewMesh.Cell cell = mesh.put(h.x, h.y, h.z, faces, h.tint, 0);
+            if (cell == null) unresolved = true;
+            else cell.sample = h.item;
         }
         hints.clear();
         return !unresolved;

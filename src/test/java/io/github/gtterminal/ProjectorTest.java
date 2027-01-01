@@ -2,6 +2,9 @@ package io.github.gtterminal;
 
 import java.nio.FloatBuffer;
 import java.util.Arrays;
+import java.util.Random;
+
+import net.minecraft.util.IIcon;
 
 import com.gtnewhorizon.structurelib.alignment.enumerable.ExtendedFacing;
 
@@ -12,6 +15,29 @@ final class ProjectorTest {
     private static void check(boolean ok) {
         if (!ok) throw new AssertionError("Projector check " + count);
         count++;
+    }
+
+    private static void modelHistory() {
+        java.util.List<String> freed = new java.util.ArrayList<>();
+        ModelHistory<String, String> cache = new ModelHistory<>(3, 6, String::equals, String::length, freed::add);
+        cache.save("A", "aa");
+        cache.save("B", "bb");
+        cache.save("C", "cc");
+        check(cache.take("missing") == null);
+        String a = cache.take(new String("A"));
+        check("aa".equals(a) && cache.take("A") == null);
+        cache.save("A", a);
+        cache.save("D", "dd");
+        check(freed.equals(Arrays.asList("bb")));
+        cache.save("D", "dddd");
+        check(freed.equals(Arrays.asList("bb", "dd", "cc")));
+        cache.save("X", "oversized");
+        check(cache.take("A") == null && cache.take("D") == null);
+        check("oversized".equals(cache.take("X")));
+        cache.save("Y", "yy");
+        cache.clear();
+        cache.clear();
+        check(freed.equals(Arrays.asList("bb", "dd", "cc", "aa", "dddd", "yy")));
     }
 
     private static void geometry() {
@@ -194,7 +220,13 @@ final class ProjectorTest {
                     }
                     int py = TerminalLayout.paletteY(height, 208);
                     check(py >= 4 && py + 208 <= height - 24);
-                    check(b.top + b.rows * 42 + 78 <= b.y + b.h);
+                    check(b.libraryTop + b.gridHeight + 78 == b.y + b.h - 3);
+                    for (int row = 0; row < b.rows; row++) {
+                        check(b.cardHeight(row) >= 33);
+                        check(b.rowAt(b.rowY(row)) == row);
+                        check(b.rowAt(b.rowY(row + 1) - 1) == row);
+                    }
+                    check(b.libraryTop >= b.y + 20 && b.libraryTop < b.top);
                     check(b.top + 132 <= b.y + b.h);
                     check(!b.controls || !library || b.right >= b.left + 176);
                     if (b.showModel()) {
@@ -260,6 +292,78 @@ final class ProjectorTest {
         // Logic-only codec test. No FML initialization or connection.
         io.netty.buffer.ByteBuf b = io.netty.buffer.Unpooled.buffer(128);
         try {
+            SectionNotice notice = new SectionNotice();
+            b.writeInt(-7)
+                .writeInt(-11)
+                .writeInt(23)
+                .writeShort(0x8001);
+            notice.fromBytes(b);
+            check(
+                notice.size == 1 && notice.dimension == -7
+                    && notice.x[0] == -11
+                    && notice.z[0] == 23
+                    && notice.bits[0] == 0x8001);
+            b.clear();
+            notice.toBytes(b);
+            check(b.readableBytes() == 14);
+            b.writeByte(0);
+            notice.fromBytes(b);
+            check(notice.size == 0);
+            b.clear();
+            b.writeInt(0)
+                .writeInt(Integer.MIN_VALUE)
+                .writeInt(0)
+                .writeShort(1);
+            notice.fromBytes(b);
+            check(notice.size == 0);
+            b.clear();
+            b.writeInt(0)
+                .writeInt(0)
+                .writeInt(0)
+                .writeShort(0);
+            notice.fromBytes(b);
+            check(notice.size == 0);
+            b.clear();
+            b.writeZero(4 + 1025 * 10);
+            notice.fromBytes(b);
+            check(notice.size == 0);
+            b.clear();
+            b.clear();
+            b.writeInt(-7)
+                .writeInt(19)
+                .writeInt(-11)
+                .writeInt(23)
+                .writeShort(0x8001);
+            notice.fromBytes(b);
+            check(notice.transaction == 19 && notice.size == 1);
+            b.clear();
+            notice.toBytes(b);
+            check(b.readableBytes() == 18);
+            VisualBatch gate = new VisualBatch();
+            gate.accept(notice, 1L);
+            check(
+                gate.matches(-11, 0, 23) && gate.matches(-11, 15, 23)
+                    && !gate.matches(-11, 1, 23)
+                    && !gate.matches(-10, 0, 23));
+            gate.keep("a", 300, 100);
+            gate.keep("b", 400, 200);
+            check(!gate.due(1000000000L));
+            b.clear();
+            b.writeInt(-7)
+                .writeInt(-19);
+            notice.fromBytes(b);
+            gate.accept(notice, 1000000000L);
+            Object section = new Object();
+            gate.requested();
+            gate.expect(section, 9);
+            gate.complete(section, 9);
+            check(!gate.afterFrame(1020000000L) && !gate.afterFrame(1090000000L) && !gate.afterFrame(1140000000L));
+            gate.complete(section, 10);
+            check(gate.afterFrame(1180000000L));
+            java.util.ArrayList<Object> completed = new java.util.ArrayList<>();
+            completed.add("c");
+            gate.release(completed);
+            check(completed.equals(Arrays.asList("a", "b", "c")) && !gate.active());
             Blueprint.State state = new Blueprint.State();
             state.session = 139;
             state.sequence = 321;
@@ -323,7 +427,65 @@ final class ProjectorTest {
         }
     }
 
+    private static void meshIndex() {
+        PreviewMesh mesh = new PreviewMesh();
+        check(mesh.put(0, 0, 0, null, null, 0) == null);
+        check(mesh.put(0, 0, 0, new IIcon[0], null, 0) == null);
+        check(mesh.size() == 0 && mesh.cell(0, 0, 0) == null);
+        IIcon[] icons = new IIcon[6];
+        mesh.schematic = true;
+        int[] order = new int[8192];
+        Random random = new Random(65241);
+        for (int i = 0; i < order.length; i++) {
+            int swap = random.nextInt(i + 1);
+            order[i] = order[swap];
+            order[swap] = i;
+        }
+        // Shuffle all 64 positions of every page, including the sign bit.
+        for (int v : order) mesh.add((v & 31) - 16, ((v >> 5) & 15) - 8, (v >> 9) - 8, icons, null, v);
+        for (int i = 0; i < order.length; i++) {
+            int v = order[i];
+            int x = (v & 31) - 16, y = ((v >> 5) & 15) - 8, z = (v >> 9) - 8;
+            PreviewMesh.Cell c = mesh.cell(x, y, z);
+            check(c == mesh.at(i) && c.group == v && c.x == x && c.y == y && c.z == z);
+            check(mesh.put(x, y, z, icons, null, 7) == c && c.group == 7);
+            check(mesh.cell(x, y, z + 16) == null);
+        }
+        check(mesh.size() == order.length);
+        mesh.clear();
+        check(mesh.size() == 0 && mesh.cell(-1, -1, -1) == null);
+        mesh.add(-1, -1, -1, icons, null, 1);
+        check(mesh.cell(-1, -1, -1) == mesh.at(0) && mesh.cell(-2, -1, -1) == null);
+    }
+
     static void run() {
+        check(new TerminalLayout(427, 240, true, true).rows == 2);
+        check(new TerminalLayout(480, 263, true, true).rows == 3);
+        meshIndex();
+        String chip = TemplateSearch.index("§a兰波顿工厂", 21010, "addon.LapotronChip");
+        for (String key : new String[] { "兰波顿", "兰　波 顿", "lanbodun", "Lan Bo Dun Gong Chang", "LBDGC", "ＬＢＤ", "21010",
+            "LapotronChip" }) check(chip.contains(TemplateSearch.normalize(key)));
+        String forge = TemplateSearch.index("诸神之锻炉", 15411, "MTEForgeOfGods");
+        for (String key : new String[] { "神锻", "shen duan", "sd", "zszdl", "zhushenzhiduanlu" })
+            check(forge.contains(TemplateSearch.normalize(key)));
+        check(!chip.contains("shenduan"));
+        check(
+            TemplateSearch.index("工业炼金塔", 1, "test")
+                .contains("gyljt"));
+        check(
+            TemplateSearch.index("铝制", 2, "test")
+                .contains("lvzhi"));
+        IsolatedCasings.Bounds box = new IsolatedCasings.Bounds();
+        box.include(100, 11, -97);
+        box.include(-48, 174, -15);
+        box.include(52, 60, -61);
+        check(
+            box.minX == -48 && box.minY == 11
+                && box.minZ == -97
+                && box.maxX == 100
+                && box.maxY == 174
+                && box.maxZ == -15);
+        modelHistory();
         geometry();
         ui();
         packets();

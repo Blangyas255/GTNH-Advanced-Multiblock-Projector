@@ -20,3 +20,6 @@ https://github.com/gradle/gradle/blob/master/LICENSE
 
 Minecraft, Forge, GT New Horizons, other mods, and assets loaded from
 local installations remain subject to their respective licenses.
+
+The bundled pinyin.txt reading table was generated from ICU4J 73.2 Han-Latin data.
+The Unicode/ICU license accompanies the data in assets/gtterminal/ICU-LICENSE.txt.

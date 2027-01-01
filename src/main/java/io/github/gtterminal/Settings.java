@@ -155,6 +155,7 @@ final class Settings {
             case "com.science.gtnl.common.machine.multiblock.LapotronChip":
                 defaults(trigger, "machine_casing", "height", "length");
                 // fall through
+            case ColdPreview.EARTH:
             case "com.science.gtnl.common.machine.multiblock.LibraryOfRuina":
             case "com.science.gtnl.common.machine.multiblock.wireless.TreeDiagram":
                 if (!ChannelDataAccessor.hasSubChannel(trigger, "structure_render"))

@@ -27,6 +27,6 @@ public abstract class ChipAirMixin {
         remap = false)
     private static void gtterminal$emptySpace(Block block, int meta, CallbackInfoReturnable<Integer> result) {
         if (block == Blocks.air && Integer.valueOf(-1)
-            .equals(result.getReturnValue()) && ChipCheck.edited()) result.setReturnValue(null);
+            .equals(result.getReturnValue()) && ChipCheck.checkingChip()) result.setReturnValue(null);
     }
 }

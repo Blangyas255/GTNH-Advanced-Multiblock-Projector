@@ -47,6 +47,14 @@ public final class TerminalWalk {
         return true;
     }
 
+    boolean placeCasing(int x, int y, int z, net.minecraft.block.Block block, int meta, int flags) {
+        return MachineUpdates.write(updates, world, x, y, z, block, meta, flags);
+    }
+
+    void finishCasings(net.minecraft.tileentity.TileEntity tile) {
+        if (updates != null) updates.finishCasings(tile);
+    }
+
     void finish() {
         if (updates != null) updates.flush();
     }

@@ -6,7 +6,62 @@ import java.util.Random;
 /** Reference relaxation until stable, independent of the column frontier implementation. */
 final class LightFieldTest {
 
+    private static void sequences() {
+        Random random = new Random(201706);
+        for (int repetition = 0; repetition < 6; repetition++) {
+            int n = 240;
+            LightCalculation full = new LightCalculation(96, 80, 32, n), staged = new LightCalculation(96, 80, 32, n);
+            int[] order = new int[n];
+            // Keep an opaque floor inside the field so the inverse pass can
+            // prove every newly exposed column, even at the volume boundary.
+            Arrays.fill(full.height, 1);
+            Arrays.fill(staged.height, 1);
+            for (int col = 0; col < full.height.length; col++)
+                full.occupancy[col * full.h] = staged.occupancy[col * full.h] = (byte) 240;
+            java.util.Set<Integer> used = new java.util.HashSet<>();
+            for (int i = 0; i < n; i++) {
+                int at;
+                do {
+                    at = full
+                        .cell(16 + (i / 60) * 16 + random.nextInt(16), 1 + random.nextInt(29), 16 + random.nextInt(48));
+                } while (!used.add(at));
+                full.changes[i] = staged.changes[i] = (at << 8) | (i % 5 == 0 ? 15 : 240);
+                order[i] = i;
+            }
+            full.call();
+            LightSequence sequence = new LightSequence(staged, order, new int[] { 60, 120, 180, 240 });
+            sequence.call();
+            for (LightCalculation f : sequence.frames)
+                if (f.unexpected != 0) throw new AssertionError("Bad intermediate light");
+            if (!Arrays.equals(staged.height, full.newHeight)) throw new AssertionError("Height changed across steps");
+            for (int x = 0; x < full.w; x++) for (int z = 0; z < full.d; z++) for (int y = 0; y < full.h; y++) {
+                int k = full.section(x, y, z), index = (y & 15) * 256 + (z & 15) * 16 + (x & 15);
+                int sky = full.afterSun[k] == null ? full.observedSky(x, y, z)
+                    : LightCalculation.get(full.afterSun[k], index);
+                if (sky != staged.observedSky(x, y, z)
+                    || LightCalculation.get(full.afterLamp[k], index) != staged.observedBlock(x, y, z))
+                    throw new AssertionError("Light seam " + x + "," + y + "," + z);
+            }
+            staged.removal = true;
+            for (int i = 0; i < n; i++) {
+                staged.changes[i] &= ~255;
+                order[i] = n - 1 - i;
+            }
+            LightSequence reverse = new LightSequence(staged, order, new int[] { 60, 120, 180, 240 });
+            reverse.call();
+            for (LightCalculation f : reverse.frames)
+                if (f.unexpected != 0) throw new AssertionError("Removal snapshot");
+            for (int x = 0; x < full.w; x++) for (int z = 0; z < full.d; z++) {
+                if (staged.height[z * full.w + x] != 1) throw new AssertionError("Removal height");
+                for (int y = 0; y < full.h; y++)
+                    if (staged.observedSky(x, y, z) != (y == 0 ? 0 : 15) || staged.observedBlock(x, y, z) != 0)
+                        throw new AssertionError("Removal light");
+            }
+        }
+    }
+
     static void run() {
+        sequences();
         Random r = new Random(771232);
         int n = 0;
         for (int test = 0; test < 180; test++) {
@@ -47,6 +102,22 @@ final class LightFieldTest {
             f.solve(sky);
             if (!Arrays.equals(sun, f.sky) || !Arrays.equals(lamps, f.light))
                 throw new AssertionError("Light field mismatch for input " + test);
+            LightField next = new LightField(f);
+            Arrays.fill(next.opacity, (byte) 0);
+            Arrays.fill(next.horizon, h);
+            boolean internal = test % 2 == 0;
+            int sourceX = internal ? 1 : 0;
+            next.light[next.at(sourceX, 1, 1)] = 15;
+            next.solve(true, internal);
+            if (!Arrays.equals(sun, f.sky) || !Arrays.equals(lamps, f.light))
+                throw new AssertionError("Reused workspace changed the first light solution");
+            for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) {
+                int p = next.at(x, y, z);
+                boolean rim = x == 0 || x == w - 1 || y == 0 || y == h - 1 || z == 0 || z == d - 1;
+                int expected = rim ? 0 : Math.max(0, 17 + sourceX - x - y - z);
+                if (x == sourceX && y == 1 && z == 1) expected = 15;
+                if (next.sky[p] != 0 || next.light[p] != expected) throw new AssertionError("Stale light or boundary");
+            }
             n += 2 * sun.length;
         }
         System.out.println(n + " lighting values match independent relaxation");

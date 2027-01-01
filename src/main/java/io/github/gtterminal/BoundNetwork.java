@@ -24,6 +24,7 @@ final class BoundNetwork implements AeSupply.Direct {
     private static final Logger LOG = Logger.getLogger("gtterminal");
     private final EntityPlayerMP player;
     private final TileEntity tile;
+    private final int dimension;
     private final ForgeDirection face;
     private final Object source;
     private boolean disabled, failedDebit;
@@ -134,6 +135,7 @@ final class BoundNetwork implements AeSupply.Direct {
         throws ReflectiveOperationException {
         this.player = player;
         this.tile = tile;
+        dimension = player.dimension;
         this.face = face;
         this.source = Api.INSTANCE.playerSource.newInstance(player, null);
     }
@@ -160,6 +162,45 @@ final class BoundNetwork implements AeSupply.Direct {
     }
 
     private Object pinnedGrid;
+
+    // AE grids can split or be replaced at the same coordinates. Only a live
+    // object identity proves this is still the source of a pending return.
+    private static final java.util.Map<String, java.lang.ref.WeakReference<Object>> destinations = new java.util.HashMap<>();
+
+    static synchronized String identity(Object grid) {
+        if (grid == null) return "";
+        destinations.values()
+            .removeIf(ref -> ref.get() == null);
+        for (java.util.Map.Entry<String, java.lang.ref.WeakReference<Object>> entry : destinations.entrySet())
+            if (entry.getValue()
+                .get() == grid) return entry.getKey();
+        String token = java.util.UUID.randomUUID()
+            .toString();
+        destinations.put(token, new java.lang.ref.WeakReference<>(grid));
+        return token;
+    }
+
+    void stamp(NBTTagCompound record) {
+        record.setInteger("dim", dimension);
+        record.setInteger("x", tile.xCoord);
+        record.setInteger("y", tile.yCoord);
+        record.setInteger("z", tile.zCoord);
+        record.setInteger("side", face.ordinal());
+        record.setString("grid", identity(pinnedGrid));
+    }
+
+    boolean destination(NBTTagCompound record) {
+        return record.hasKey("grid", 8) && tile.getWorldObj() != null
+            && record.getInteger("dim") == tile.getWorldObj().provider.dimensionId
+            && record.getInteger("x") == tile.xCoord
+            && record.getInteger("y") == tile.yCoord
+            && record.getInteger("z") == tile.zCoord
+            && record.getInteger("side") == face.ordinal()
+            && ready()
+            && pinnedGrid != null
+            && record.getString("grid")
+                .equals(identity(pinnedGrid));
+    }
 
     /** A maintenance operation never silently changes its return destination. */
     private Object route(boolean deposit) throws ReflectiveOperationException {
@@ -261,6 +302,7 @@ final class BoundNetwork implements AeSupply.Direct {
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             disabled = true;
             failedDebit = committing;
+            if (committing) BulkPayment.uncertain(player, this, sample, count, deposit);
             LOG.log(
                 Level.WARNING,
                 "ME " + (deposit ? "deposit" : "withdrawal") + " interrupted; commit=" + committing,
@@ -332,11 +374,15 @@ final class BoundNetwork implements AeSupply.Direct {
             boolean ok = (long) api.size.invoke(result) == 1L && actual != null
                 && stack.isItemEqual(actual)
                 && ItemStack.areItemStackTagsEqual(stack, actual);
-            if (!ok && committing) failedDebit = true;
+            if (!ok && committing) {
+                failedDebit = true;
+                BulkPayment.uncertain(player, this, stack, 1, false);
+            }
             return ok;
         } catch (ReflectiveOperationException | RuntimeException | LinkageError e) {
             disabled = true;
             failedDebit = committing;
+            if (committing) BulkPayment.uncertain(player, this, stack, 1, false);
             LOG.log(Level.WARNING, "Bound ME source became unavailable", e);
             return committing ? Boolean.FALSE : null;
         }

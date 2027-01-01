@@ -296,19 +296,22 @@ public final class BuildManager {
             }
             if (job.prepared != null && job.state.rounds == 0) {
                 if (job.projected && job.prepared.usable()
+                    && !job.prepared.started()
                     && job.network != null
                     && CraftOrders.missing(job.prepared.book, player, job.network)) {
                     PlacementPrompt.materials(job, job.prepared.book);
                     if (!job.suspended) tell(player, "changed");
                     return false;
                 }
-                try {
-                    if (job.prepared.done() && (walk.instant || !job.simpleBulk
-                        || job.prepared.status() == 3 && job.extended && BoundNetwork.linked(job.original)))
-                        job.prepared.apply(job, job.network);
-                } finally {
-                    job.prepared.discard();
-                    job.prepared = null;
+                if (job.prepared.done() && (walk.instant || !job.simpleBulk
+                    || job.prepared.status() == 3 && job.extended && BoundNetwork.linked(job.original))) {
+                    if (!job.prepared.apply(job, job.network, deadline)) return true;
+                }
+                job.prepared.discard();
+                job.prepared = null;
+                if (walk.instant && System.nanoTime() >= deadline) {
+                    job.nativePending = true;
+                    return true;
                 }
             }
             if (job.network != null)
@@ -348,6 +351,7 @@ public final class BuildManager {
             RunState.Result state = job.state
                 .accept(built, consumed, walk.yielded, walk.section > 0, walk.stopped, walk.unloaded);
             if (walk.instant && state == RunState.Result.MORE) {
+                if (walk.yielded) return true;
                 // ACCEPT_STOP after placing a hatch ends this controller call, not this tick.
                 // Resume from that same visited socket only if a debit was confirmed.
                 if (walk.stopped && consumed > 0 && !walk.yielded && job.state.rounds < 16) return true;
@@ -386,6 +390,7 @@ public final class BuildManager {
     public void beginTick(TickEvent.ServerTickEvent event) {
         if (event.phase == TickEvent.Phase.START) {
             tickStart = System.nanoTime();
+            WorkChunks.drain(false);
             Blueprint.tick();
             if (MinecraftServer.getServer()
                 .getTickCounter() % 20 == 0) ChipCheck.expire();
@@ -404,7 +409,9 @@ public final class BuildManager {
 
     @SubscribeEvent
     public void tick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END || (jobs.isEmpty() && !UltimateWork.pending())) return;
+        if (event.phase != TickEvent.Phase.END) return;
+        SectionNotice.sendPending();
+        if (jobs.isEmpty() && !UltimateWork.pending()) return;
         MinecraftServer server = MinecraftServer.getServer();
         // A running single-player world can be opened to LAN between two batches.
         boolean single = jobs.size() <= 1 && !server.isDedicatedServer() && LocalServer.isPrivate(server);
@@ -419,6 +426,8 @@ public final class BuildManager {
         long end = start + (policy.accelerate && previousTick >= 45 * MS ? MS : cap);
         if (UltimateWork.pending()) {
             long limit = jobs.isEmpty() ? end : start + (end - start) / 2;
+            if (jobs.isEmpty() && (single || policy.instant) && UltimateWork.applying())
+                limit = MaintenanceTiming.fastDeadline(tickStart, start, limit);
             long headroom = 34 * MS - (start - tickStart);
             if (headroom > MS || server.getTickCounter() % 4 == 0)
                 UltimateWork.tick(Math.min(limit, start + Math.max(MS, headroom)));
@@ -446,9 +455,29 @@ public final class BuildManager {
                 if (slice > 0 && now < end) {
                     lastUse.put(player, now);
                     if (policy.accelerate) lastSharedStep = start;
-                    // A requested simultaneous build uses one synchronous visitor pass. Never
-                    // enqueue the remaining cells on a different tick after a denied action.
-                    if (job.check != null && !job.check.passed) {
+                    // Only time exhaustion can continue an unfinished pass. Denials stop the job.
+                    try {
+                        if (!job.chunks.prepare(
+                            player,
+                            job.tile,
+                            job.target,
+                            job.trigger,
+                            job.facing,
+                            Math.min(end, now + slice))) {
+                            jobs.put(player, job);
+                            continue;
+                        }
+                    } catch (UltimateWork.Reject stop) {
+                        player.addChatMessage(stop.message);
+                        job.finish();
+                        continue;
+                    } catch (RuntimeException | LinkageError error) {
+                        LOG.log(Level.WARNING, "Could not load projection area", error);
+                        job.finish();
+                        tell(player, "error");
+                        continue;
+                    }
+                    if (job.check != null && (!job.check.passed || job.creative)) {
                         active = job;
                         try {
                             if (!job.check.scan(Math.min(end, now + slice))) {
@@ -456,7 +485,10 @@ public final class BuildManager {
                                 continue;
                             }
                             if (job.creative) {
-                                job.check.creative();
+                                if (!job.check.creative(Math.min(end, now + slice))) {
+                                    jobs.put(player, job);
+                                    continue;
+                                }
                                 job.complete = true;
                                 tell(player, "creative");
                                 job.finish();
@@ -478,7 +510,8 @@ public final class BuildManager {
                     boolean instant = job.state.continuous && (single || policy.instant);
                     boolean direct = job.extended && BoundNetwork.linked(job.original);
                     job.walk.instant = instant && (job.simpleBulk || job.compiledInstant);
-                    if (job.state.rounds == 0 && job.state.continuous
+                    if (!job.nativePending && job.state.rounds == 0
+                        && job.state.continuous
                         && PreparedStructure.supported(job.target)
                         && (instant || job.projected || job.prepared != null || !job.simpleBulk)) {
                         if (job.busy()) {
@@ -499,17 +532,21 @@ public final class BuildManager {
                         job.compiledInstant = job.prepared.fast() && (direct || !job.simpleBulk);
                         job.walk.instant = instant && job.compiledInstant;
                     }
-                    long deadline = job.walk.instant ? System.nanoTime() + 14000 * MS : Math.min(end, now + slice);
+                    long deadline = Math.min(end, now + slice);
+                    if (job.walk.instant && job.simpleBulk && job.prepared != null && direct && !job.prepared.paced())
+                        deadline = System.nanoTime() + MaintenanceTiming.COMMIT_NANOS;
+                    else if (job.walk.instant && jobs.isEmpty() && !UltimateWork.pending())
+                        deadline = MaintenanceTiming.fastDeadline(tickStart, now, deadline);
                     boolean again;
                     active = job;
                     try {
                         do {
                             again = step(player, job, single, policy, deadline);
-                        } while (again && job.walk.instant && job.valid(player) && System.nanoTime() < deadline);
-                        if (again && job.walk.instant) {
-                            tell(player, "stoppedInstant", job.state.total);
-                            again = false;
-                        }
+                        } while (again && job.walk.instant
+                            && job.prepared == null
+                            && !job.walk.yielded
+                            && job.valid(player)
+                            && System.nanoTime() < deadline);
                     } finally {
                         active = null;
                     }
@@ -550,6 +587,7 @@ public final class BuildManager {
         UltimateWork.clear();
         for (Job job : jobs.values()) job.finish();
         jobs.clear();
+        WorkChunks.drain(true);
         lastUse.clear();
         tickStart = previousTick = lastSharedStep = 0;
         serverPolicy = null;
@@ -573,7 +611,7 @@ public final class BuildManager {
         final EntityPlayerMP actor;
         PreparedStructure prepared;
         RecentLayout builtLayout;
-        boolean notified, cancelled, compiledInstant, projected, complete, suspended;
+        boolean notified, cancelled, compiledInstant, projected, complete, suspended, nativePending;
         PlacementCheck check;
 
         boolean busy() {
@@ -589,6 +627,7 @@ public final class BuildManager {
         BoundNetwork network;
         final RunState state;
         final ExtendedFacing facing;
+        final WorkChunks chunks = new WorkChunks();
         final TerminalWalk walk;
         int budget = 256, lastTick, healthy, deferred;
         long slice = INITIAL_SLICE, lastStep;
@@ -647,9 +686,11 @@ public final class BuildManager {
 
         void finish() {
             if (suspended) return;
+            chunks.close();
             if (complete && target instanceof MagicStructure) ((MagicStructure) target).afterEdit();
             if (projected) Blueprint.finished(actor, complete);
             if (prepared != null) prepared.discard();
+            if (complete && builtLayout != null && sameController()) walk.finishCasings(tile);
             walk.finish();
             if (!walk.deferredCheck) return;
             try {

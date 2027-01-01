@@ -77,6 +77,11 @@ final class BulkPayment implements AutoCloseable {
     // slots. Hatches and beacons use the native visitor, so merely check their fixed
     // cost here. A simulation never earns credit and never touches the actual slots.
     void reserve(boolean allowBag) throws Reject {
+        check(allowBag);
+        withdraw();
+    }
+
+    void check(boolean allowBag) throws Reject {
         if (closed || me == null || !me.ready()) throw new Reject("network");
         ItemStack[] copy = allowBag ? player.inventory.mainInventory.clone() : null;
         for (Line line : lines) {
@@ -88,6 +93,9 @@ final class BulkPayment implements AutoCloseable {
             if (n + local != total) throw new Reject("missing", line.sample.getDisplayName(), total - n - local);
             line.fromBag = Math.max(0, line.required - n);
         }
+    }
+
+    private void withdraw() throws Reject {
         for (Line line : lines) {
             if (line.required == 0) continue;
             int requested = line.required - line.fromBag;
@@ -107,11 +115,26 @@ final class BulkPayment implements AutoCloseable {
         if (!me.ready()) throw new Reject("network");
     }
 
-    private static void receipt(NBTTagList list, ItemStack item, int count) {
+    static NBTTagCompound receipt(ItemStack item, int count, BoundNetwork source) {
         NBTTagCompound record = new NBTTagCompound();
         record.setTag("item", item.writeToNBT(new NBTTagCompound()));
         record.setInteger("n", count);
-        list.appendTag(record);
+        if (source != null) source.stamp(record);
+        return record;
+    }
+
+    // Never replay an unacknowledged transfer. Keep it separate from retryable
+    // returns, including the original quantity, for manual reconciliation.
+    static void uncertain(EntityPlayerMP player, BoundNetwork source, ItemStack item, int count, boolean deposit) {
+        NBTTagCompound record = receipt(item, count, source);
+        record.setBoolean("deposit", deposit);
+        record.setLong("time", System.currentTimeMillis());
+        NBTTagCompound root = MaterialRoute.persisted(player);
+        String key = "gtterminal.uncertainTransfers";
+        NBTTagList records = root.getTagList(key, 10);
+        records.appendTag(record);
+        root.setTag(key, records);
+        LOG.severe("Unconfirmed ME transfer for " + player.getUniqueID() + " " + record);
     }
 
     private static void message(EntityPlayerMP player, String name, int n) {
@@ -152,7 +175,7 @@ final class BulkPayment implements AutoCloseable {
                 continue;
             }
             if (n > 0) {
-                receipt(records, line.sample, n);
+                records.appendTag(receipt(line.sample, n, me));
                 pending += n;
             }
         }
@@ -189,8 +212,9 @@ final class BulkPayment implements AutoCloseable {
                 message(p, "uncertain", 0);
                 return false;
             }
-            int left = refund(me, item, n);
+            int left = me != null && me.destination(r) ? refund(me, item, n) : n;
             if (left < 0) {
+                // BoundNetwork already journalled this exact request before returning.
                 records.removeTag(index);
                 message(p, "uncertain", 0);
                 return false;

@@ -221,10 +221,21 @@ abstract class TerminalWindow extends GuiContainer {
     }
 
     static void outline(int x, int y, int w, int h, int rgb) {
-        fill(x, y, w, 1, rgb);
-        fill(x, y + h - 1, w, 1, rgb);
-        fill(x, y, 1, h, rgb);
-        fill(x + w - 1, y, 1, h, rgb);
+        boolean dark = (rgb & 0x808080) == 0;
+        int scale = dark ? ProjectorSkin.guiScale() : 1;
+        int edge = dark ? 2 : 1;
+        GL11.glPushMatrix();
+        try {
+            GL11.glTranslatef(x, y, 0);
+            GL11.glScalef(1f / scale, 1f / scale, 1);
+            int width = w * scale, height = h * scale;
+            fill(0, 0, width, edge, rgb);
+            fill(0, height - edge, width, edge, rgb);
+            fill(0, 0, edge, height, rgb);
+            fill(width - edge, 0, edge, height, rgb);
+        } finally {
+            GL11.glPopMatrix();
+        }
     }
 
     static void card(int x, int y, int w, int h) {

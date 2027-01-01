@@ -16,6 +16,19 @@ public class TerminalTest {
     }
 
     public static void main(String[] args) {
+        Object gridA = new String("same"), gridB = new String("same");
+        String token = BoundNetwork.identity(gridA);
+        check(!token.isEmpty() && token.equals(BoundNetwork.identity(gridA)));
+        check(!token.equals(BoundNetwork.identity(gridB)));
+        check(
+            BoundNetwork.identity(null)
+                .isEmpty());
+        ItemStack original = new ItemStack(new Item() {}, 1, 7);
+        NBTTagCompound receipt = BulkPayment.receipt(original, 175770, null);
+        check(receipt.getInteger("n") == 175770 && receipt.hasKey("item", 10) && !receipt.hasKey("grid"));
+        check(MaintenanceTiming.fastDeadline(0, 1000000L, 5000000L) == 35000000L);
+        check(MaintenanceTiming.fastDeadline(0, 25000000L, 32000000L) == 38000000L);
+        check(MaintenanceTiming.fastDeadline(0, 49000000L, 50000000L) == 50000000L);
         MissingInputs sum = new MissingInputs();
         sum.add(1, 17, 11);
         sum.add(1, 23, 11);

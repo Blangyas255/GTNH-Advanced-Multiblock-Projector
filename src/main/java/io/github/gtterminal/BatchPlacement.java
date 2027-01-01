@@ -126,11 +126,13 @@ final class BatchPlacement {
     // on the hot path. A bucket contains a single exact variant and at most 512 positions.
     static final class Group {
 
+        final int key;
         int[] indices;
         final List<BlockSnapshot> snapshots;
         int count;
 
-        Group(int n) {
+        Group(int key, int n) {
+            this.key = key;
             indices = new int[n];
             snapshots = new ArrayList<>(n);
         }
@@ -149,15 +151,63 @@ final class BatchPlacement {
         }
     }
 
+    // Sweep nearby columns together. Never split or combine Forge events.
+    int[] partition(int[] x, int[] z, int count, LightPreload lighting) {
+        int lowX = x[0], lowZ = z[0];
+        for (int i = 1; i < count; i++) {
+            lowX = Math.min(lowX, x[i]);
+            lowZ = Math.min(lowZ, z[i]);
+        }
+        final int a = lowX >> 4, b = lowZ >> 4;
+        groups.sort(java.util.Comparator.comparingInt(g -> {
+            int i = g.indices[0], cx = (x[i] >> 4) - a, cz = (z[i] >> 4) - b;
+            return cx * 2048 + ((cx & 1) == 0 ? cz : 2047 - cz);
+        }));
+        int[] order = new int[count], cuts = new int[groups.size()];
+        int n = 0, size = 0, first = 0;
+        for (Group group : groups) {
+            int limit = first == 0 ? 2048 : count > 60000 ? 12288 : 4608;
+            if (n - first + group.count > limit) {
+                cuts[size++] = n;
+                first = n;
+            }
+            System.arraycopy(group.indices, 0, order, n, group.count);
+            n += group.count;
+        }
+        if (n != count) throw new IllegalStateException("Invalid batch size");
+        cuts[size++] = n;
+        int[] ends = Arrays.copyOf(cuts, size);
+        if (lighting != null) lighting.partition(order, ends);
+        return ends;
+    }
+
     private static final int LIMIT = 512;
-    private final java.util.Map<Integer, Group> latest = new java.util.HashMap<>();
+    // Coordinates and palette id already fit a primitive key. Keep just the
+    // newest bucket per key in this index. The groups list owns the event order.
+    private Group[] latest = new Group[128];
+    private int used;
     final List<Group> groups = new ArrayList<>();
+
+    private int slot(int key) {
+        int hash = key * 0x9e3779b9;
+        int mask = latest.length - 1;
+        int at = (hash ^ (hash >>> 16)) & mask;
+        while (latest[at] != null && latest[at].key != key) at = (at + 1) & mask;
+        return at;
+    }
 
     void add(int x, int y, int z, int id, int position, BlockSnapshot snapshot) {
         int key = (((x >> 4) & 1023) << 21) | (((z >> 4) & 1023) << 11) | ((y >> 4) << 7) | id;
-        Group g = latest.get(key);
+        int at = slot(key);
+        Group g = latest[at];
         if (g == null || g.count == LIMIT) {
-            latest.put(key, g = new Group(16));
+            if (g == null && ++used * 2 > latest.length) {
+                Group[] old = latest;
+                latest = new Group[old.length * 2];
+                for (Group prev : old) if (prev != null) latest[slot(prev.key)] = prev;
+                at = slot(key);
+            }
+            latest[at] = g = new Group(key, 16);
             groups.add(g);
         }
         g.append(position, snapshot);

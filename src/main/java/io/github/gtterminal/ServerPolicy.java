@@ -57,7 +57,7 @@ final class ServerPolicy {
             boolean instant = "true".equalsIgnoreCase(
                 settings.getProperty("instantBuild", "false")
                     .trim());
-            if (instant) LOG.info("Terminal one-tick placement enabled for supported controllers.");
+            if (instant) LOG.info("Time-budgeted fast placement enabled for supported controllers.");
             return new ServerPolicy(true, ms, instant);
         } catch (IOException | IllegalArgumentException | SecurityException e) {
             LOG.warning("Ignoring unreadable gtterminal-server.properties: " + e);

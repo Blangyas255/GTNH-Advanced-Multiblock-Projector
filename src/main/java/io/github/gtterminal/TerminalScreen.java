@@ -43,6 +43,16 @@ final class TerminalScreen extends TerminalWindow {
 
     private final TierSelector tiers = new TierSelector(this);
     private TemplateView view;
+    private net.minecraft.client.gui.GuiTextField templateSearch;
+
+    net.minecraft.client.gui.GuiTextField newSearch(int x, int y) {
+        templateSearch = new net.minecraft.client.gui.GuiTextField(fontRendererObj, x, y, 152, 9);
+        templateSearch.setEnableBackgroundDrawing(false);
+        templateSearch.setMaxStringLength(96);
+        templateSearch.setTextColor(0xffffff);
+        return templateSearch;
+    }
+
     final TerminalShelf shelf = new TerminalShelf(this);
 
     boolean inPlans() {
@@ -142,6 +152,7 @@ final class TerminalScreen extends TerminalWindow {
     public void updateScreen() {
         super.updateScreen();
         shelf.tick();
+        if (plans && templateSearch != null) templateSearch.updateCursorCounter();
     }
 
     @Override
@@ -205,7 +216,10 @@ final class TerminalScreen extends TerminalWindow {
         mouseX = mx;
         mouseY = my;
         layout();
-        if (shelf.click(mx, my, button)) return;
+        if (shelf.click(mx, my, button)) {
+            if (view != null && shelf.focused()) view.blurSearch();
+            return;
+        }
         if (tiers.click(mx, my, button)) return;
         if (tiers.open && width < TerminalLayout.SIDE) {
             tiers.close();
@@ -248,7 +262,24 @@ final class TerminalScreen extends TerminalWindow {
     }
 
     @Override
+    public void handleKeyboardInput() {
+        // IME commits can arrive as character-only events without a physical key.
+        if (plans && view != null
+            && view.searchFocused()
+            && Keyboard.getEventKey() == 0
+            && Keyboard.getEventCharacter() >= 0x3000) {
+            view.type(Keyboard.getEventCharacter(), 0);
+            return;
+        }
+        super.handleKeyboardInput();
+    }
+
+    @Override
     protected void keyTyped(char c, int keyCode) {
+        if (plans && view != null && !shelf.focused()) {
+            if (keyCode == Keyboard.KEY_F && isCtrlKeyDown() && view.find()) return;
+            if (view.searchFocused() && view.type(c, keyCode)) return;
+        }
         if (shelf.type(c, keyCode)) return;
         if (plans && view != null && view.type(c, keyCode)) return;
         if (tiers.type(c, keyCode)) return;

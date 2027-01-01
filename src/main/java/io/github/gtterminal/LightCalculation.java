@@ -1,5 +1,6 @@
 package io.github.gtterminal;
 
+import java.util.Arrays;
 import java.util.concurrent.Callable;
 
 /** Worker input. Only numbers and arrays, captured on the owning server thread. */
@@ -10,6 +11,8 @@ final class LightCalculation implements Callable<LightCalculation> {
     final byte[] occupancy;
     final byte[][] beforeSun, beforeLamp, afterSun, afterLamp;
     int[] newHeight;
+    int offsetX, offsetZ;
+    byte[][] priorEdits;
     int edits, changedSections, unexpected, unexpectedSky;
     int sample = -1, expected, observed;
 
@@ -82,16 +85,14 @@ final class LightCalculation implements Callable<LightCalculation> {
         return get(beforeLamp[section(x, y, z)], voxel(x, y, z));
     }
 
-    private LightField solve(boolean after) {
-        LightField f = new LightField(w, d, h);
-        int[] top = after ? newHeight : height;
+    private void solve(LightField f, int[] top) {
         System.arraycopy(top, 0, f.horizon, 0, top.length);
+        int emission = 0;
         for (int i = 0; i < occupancy.length; i++) {
             int info = occupancy[i] & 255;
-            if (info != 0) {
-                f.opacity[i] = (byte) (info >>> 4);
-                f.light[i] = (byte) (info & 15);
-            }
+            emission |= info;
+            f.opacity[i] = (byte) (info >>> 4);
+            f.light[i] = (byte) (info & 15);
         }
         for (int z = 0; z < d; z++) for (int x = 0; x < w; x++) {
             boolean edge = x == 0 || z == 0 || x == w - 1 || z == d - 1;
@@ -101,14 +102,40 @@ final class LightCalculation implements Callable<LightCalculation> {
                 f.light[p] = (byte) observedBlock(x, y, z);
             }
         }
-        f.solve(true);
-        return f;
+        // A strength-one lamp cannot light its neighbours. Boundary light is
+        // still imported by the solver even for an otherwise dark volume.
+        f.solve(true, (emission & 14) != 0);
+    }
+
+    private void openSection(int section, int x, int y, int z) {
+        changedSections++;
+        afterLamp[section] = beforeLamp[section] == null ? new byte[2048] : beforeLamp[section].clone();
+        if (beforeSun[section] != null) {
+            afterSun[section] = beforeSun[section].clone();
+            return;
+        }
+        // Unallocated sections above the old horizon are usually entirely sunlit.
+        // Prove that for the whole footprint before filling both nibbles at once.
+        byte[] map = afterSun[section] = new byte[2048];
+        int base = (z & ~15) * w + (x & ~15), floor = y & ~15;
+        int highest = Integer.MIN_VALUE;
+        for (int row = base; row < base + 16 * w; row += w)
+            for (int a = 0; a < 16; a++) highest = Math.max(highest, height[row + a]);
+        if (highest <= floor) {
+            Arrays.fill(map, (byte) 0xff);
+            return;
+        }
+        for (int b = 0; b < 16; b++) for (int a = 0; a < 16; a++) {
+            int first = height[base + b * w + a] - floor;
+            for (int k = Math.max(first, 0); k < 16; k++) set(map, k << 8 | b << 4 | a, 15);
+        }
     }
 
     @Override
     public LightCalculation call() {
         long began = System.nanoTime();
-        LightField prior = solve(false);
+        LightField prior = new LightField(w, d, h);
+        solve(prior, height);
         newHeight = height.clone();
         for (int code : changes) {
             int cell = code >>> 8, col = cell / h;
@@ -127,36 +154,26 @@ final class LightCalculation implements Callable<LightCalculation> {
                 newHeight[c] = y;
             }
         }
-        LightField result = solve(true);
+        LightField result = new LightField(prior);
+        solve(result, newHeight);
         // Only touch channels where inserting the new geometry changes the fixed point.
         // Unrelated, even already-stale, light data is left exactly as we found it.
-        boolean[] touched = new boolean[afterSun.length];
         for (int c = 0; c < height.length; c++) {
             int x = c % w, z = c / w;
             for (int y = 0, at = c * h; y < h; y++, at++) {
                 boolean sky = prior.sky[at] != result.sky[at], glow = prior.light[at] != result.light[at];
                 if (!sky && !glow) continue;
                 int section = section(x, y, z);
-                if (!touched[section]) {
-                    touched[section] = true;
-                    changedSections++;
-                    if (beforeSun[section] == null) {
-                        byte[] map = afterSun[section] = new byte[2048];
-                        for (int a = 0; a < 16; a++) for (int b = 0; b < 16; b++) {
-                            int first = height[((z & ~15) + b) * w + (x & ~15) + a] - (y & ~15);
-                            for (int k = Math.max(first, 0); k < 16; k++) set(map, k << 8 | b << 4 | a, 15);
-                        }
-                    } else afterSun[section] = beforeSun[section].clone();
-                    afterLamp[section] = beforeLamp[section] == null ? new byte[2048] : beforeLamp[section].clone();
-                }
+                if (afterSun[section] == null) openSection(section, x, y, z);
                 edits++;
                 if (sky) {
-                    if (observedSky(x, y, z) != prior.sky[at]) mismatch(at, prior.sky[at], observedSky(x, y, z), true);
+                    int actual = observedSky(x, y, z);
+                    if (actual != prior.sky[at]) mismatch(at, prior.sky[at], actual, true);
                     set(afterSun[section], voxel(x, y, z), result.sky[at]);
                 }
                 if (glow) {
-                    if (observedBlock(x, y, z) != prior.light[at])
-                        mismatch(at, prior.light[at], observedBlock(x, y, z), false);
+                    int actual = observedBlock(x, y, z);
+                    if (actual != prior.light[at]) mismatch(at, prior.light[at], actual, false);
                     set(afterLamp[section], voxel(x, y, z), result.light[at]);
                 }
             }

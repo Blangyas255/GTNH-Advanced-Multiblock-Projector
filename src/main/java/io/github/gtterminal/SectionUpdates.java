@@ -38,10 +38,19 @@ final class SectionUpdates {
     private final int[] sent = new int[1024], mask = new int[1024], keysX = new int[1024], keysZ = new int[1024];
     private int lastX, lastZ, skipped, skippedEt, called;
     private Chunk chunk;
+    private Field pendingTiles;
 
     private SectionUpdates(World w) {
         world = w;
         threshold = Math.max(2, ForgeModContainer.clumpingThreshold);
+        for (String name : new String[] { "addedTileEntityList", "field_147484_a" }) {
+            try {
+                Field field = World.class.getDeclaredField(name);
+                field.setAccessible(true);
+                if (field.get(w) instanceof List) pendingTiles = field;
+                break;
+            } catch (ReflectiveOperationException | RuntimeException ignored) {}
+        }
     }
 
     private static Object read(Class<?> type, Object target, String... names) throws ReflectiveOperationException {
@@ -197,18 +206,30 @@ final class SectionUpdates {
         return true;
     }
 
+    // WorldServer checks its pending tile list as well as the chunk. Only
+    // reuse the current chunk when that list is empty at this particular read.
+    // The chunk accessor still handles invalid tiles and lazy tile creation.
+    private boolean noTile(int x, int y, int z) {
+        if (pendingTiles != null && chunk.getClass() == Chunk.class) {
+            try {
+                Object pending = pendingTiles.get(world);
+                if (pending instanceof List && ((List<?>) pending).isEmpty())
+                    return chunk.func_150806_e(x & 15, y, z & 15) == null;
+            } catch (IllegalAccessException ignored) {
+                pendingTiles = null;
+            }
+        }
+        return world.getTileEntity(x, y, z) == null;
+    }
+
     boolean clear(int x, int y, int z) {
-        return y >= 0 && y < 256
-            && at(x, y, z)
-            && chunk.getBlock(x & 15, y, z & 15) == Blocks.air
-            && world.getTileEntity(x, y, z) == null;
+        return y >= 0 && y < 256 && at(x, y, z) && chunk.getBlock(x & 15, y, z & 15) == Blocks.air && noTile(x, y, z);
     }
 
     boolean ordinary(int x, int y, int z, Block expected, int meta) {
         if (y < 0 || y > 255 || !at(x, y, z)) return false;
         int a = x & 15, b = z & 15;
-        return chunk.getBlock(a, y, b) == expected && chunk.getBlockMetadata(a, y, b) == meta
-            && world.getTileEntity(x, y, z) == null;
+        return chunk.getBlock(a, y, b) == expected && chunk.getBlockMetadata(a, y, b) == meta && noTile(x, y, z);
     }
 
     // Et Futurum 2.6.68 checks all six neighbours for IBlockObserver when a
@@ -306,7 +327,12 @@ final class SectionUpdates {
         }
     }
 
+    void publish() {
+        if (called >= 1024) SectionNotice.afterCommit((WorldServer) world, keysX, keysZ, mask);
+    }
+
     void report() {
+        publish();
         LOG.info(
             "Block updates=" + called
                 + " covered by section packets="

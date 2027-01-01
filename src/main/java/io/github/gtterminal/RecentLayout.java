@@ -21,7 +21,11 @@ final class RecentLayout {
         @Override
         protected Field computeValue(Class<?> controller) {
             if (!PreparedStructure.CHIP.equals(controller.getName())) return null;
-            if (!fingerprint(controller, controller.getName(), VERSION)) return null;
+            if (!fingerprint(
+                controller,
+                controller.getName(),
+                VERSION,
+                "c9527a59af2ebf6951261407b0a4bf5797ce9967e4fd0989d0d6c090f9838749")) return null;
             try {
                 Field shape = controller.getDeclaredField("shape");
                 if (shape.getType() != String[][].class || !Modifier.isStatic(shape.getModifiers())
@@ -56,7 +60,8 @@ final class RecentLayout {
     private static final String GT_BASE = "gregtech.api.metatileentity.implementations.MTEMultiBlockBase";
     // Multi-release archives. All entries here have matching timer / control-flow
     // instructions. The 2.9.3 server running on Java 25 picks GTNL 21 and GT 25.
-    private static final String[] GTNL_HASH = { "b5f0c78de34cf81b7d72bc430fd68d48333faf5e1706f443ed097239015da6d6",
+    private static final String[] GTNL_HASH = { "44bdb3bf684e7df6e67e8778df9fb5a6139dc7fb99adcb3b87ee74e65911b843",
+        "b5f0c78de34cf81b7d72bc430fd68d48333faf5e1706f443ed097239015da6d6",
         "ecb9c8ad6ddb6f39e423009bad1f625b60b99847c6e9d191c3198e20d66da521",
         "bce226bf2b7809b4a0a0de9ffece8f16231b93e42658d807496e0d67940cc35d" };
     private static final String[] GT_HASH = { "2d11054c64d9080962a6a5ce98c4df8e62222967ac9040a1a23dace545d3368b",

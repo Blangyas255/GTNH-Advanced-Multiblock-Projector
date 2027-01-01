@@ -68,6 +68,7 @@ public final class StructureFootprint {
             if (trigger.stackSize > 1) add("second_ring", 55, 11, -67);
             if (trigger.stackSize > 2) add("third_ring", 47, 13, -76);
         } else if (PreparedStructure.CHIP.equals(kind)) add("main", 88, 97, 11);
+        else if (ColdPreview.EARTH.equals(kind)) add("main", 321, 321, 17);
         else if (StructureMaterials.STAR.equals(kind)) add("main", 62, 88, 15);
         else if (NativePlan.LHC.equals(kind))
             parts.addAll(NativePlan.collider(definition, config, facing, tile.xCoord, tile.yCoord, tile.zCoord));
@@ -119,7 +120,7 @@ public final class StructureFootprint {
             .get(name);
         if (invalid || elements == null
             || elements.length == 0
-            || elements.length > MAX - cells
+            || elements.length > (ColdPreview.EARTH.equals(kind) ? TemplatePieces.MAX : MAX) - cells
             || a < -32767
             || a > 32767
             || b < -32767
@@ -138,6 +139,29 @@ public final class StructureFootprint {
     private IStructureElement.BlocksToPlace choices(IStructureElement<?> e, int x, int y, int z, ItemStack config) {
         return ((IStructureElement<Object>) e)
             .getBlocksToPlace(context, tile.getWorldObj(), x, y, z, config.copy(), env);
+    }
+
+    IStructureElement<?> chipSocket() {
+        return PreparedStructure.CHIP.equals(kind) && definition != null ? definition.getElements()
+            .get('E') : null;
+    }
+
+    // Only accept the same plain fallback as the survival preflight. The GT
+    // creative hatch element otherwise forces a complete controller scan per slot.
+    Block chipCasing(IStructureElement<?> element, int x, int y, int z) {
+        IStructureElement.BlocksToPlace options = choices(element, x, y, z, trigger);
+        if (options != null && options.getStacks() != null) for (ItemStack stack : options.getStacks()) {
+            if (stack == null || stack.hasTagCompound()
+                || stack.getItemDamage() != 10
+                || !(stack.getItem() instanceof net.minecraft.item.ItemBlock)) continue;
+            Block b = Block.getBlockFromItem(stack.getItem());
+            if (b != null && !b.hasTileEntity()
+                && "gregtech.common.blocks.BlockCasings8".equals(
+                    b.getClass()
+                        .getName()))
+                return b;
+        }
+        return null;
     }
 
     static boolean air(IStructureElement<?> e) {

@@ -1,8 +1,8 @@
 # 高级多方块投影仪
 
-**GT New Horizons 2.9.3 · Minecraft 1.7.10 · 0.6.9 正式版**
+**GT New Horizons 2.9.3 · Minecraft 1.7.10 · 0.6.10 正式版**
 
-[下载 0.6.9 正式版 JAR](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/download/0.6.9/gtterminal-0.6.9-mc1.7.10.jar) · [发布说明](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/tag/0.6.9) · [使用手册](使用说明.md) · [反馈问题](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/issues)
+[下载 0.6.10 正式版 JAR](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/download/0.6.10/gtterminal-0.6.10-mc1.7.10.jar) · [发布说明](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/tag/0.6.10) · [使用手册](使用说明.md) · [反馈问题](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/issues)
 
 用一件工具预览、搭建、换级和拆除多方块。想先规划场地，可以直接从蓝图库选机器，不必先放主机。现场已有主机时，右键它就能检查结构、选择方块并核对材料。生存模式支持从 AE2 的 ME 网络取料、补单和回收。
 
@@ -12,10 +12,17 @@
 
 [安装与合成](#安装与合成) · [第一次搭建](#第一次搭建) · [投影与旋转](#投影与旋转) · [使用已有主机](#使用已有主机) · [ME 取料与下单](#me-取料与下单) · [换级与拆除](#换级与拆除) · [服务器设置](#服务器设置) · [构建与测试](#构建与测试)
 
+## 0.6.10 更新
+
+- 蓝图库支持中文、拼音和首字母搜索。切换机器时可以复用近期模型，调整同一台机器的参数时保留原画面，等新模型就绪再切换。
+- 对可解析的结构，建造、拆除和换级期间会尝试临时加载所需区块。预览本身不会强制加载区块。
+- 神锻和兰波顿等受支持的巨构可分段建造和拆除，按段核对材料。中断后重新确认拆除时，已返还的部分不会重复计入。
+- 兼容的 Angelica 客户端会等目标地形模型重建完成后一起显示或移除。服务器仍会逐段更新碰撞与交互，请站在结构外操作。独立渲染的方块实体、粒子和新进入视野的区块可能单独刷新。遇到超时或内存限制会恢复常规刷新。
+
 ## 安装与合成
 
 1. 退出游戏。更新前备份存档，把旧版 `gtterminal` 移出当前实例的 `mods` 文件夹。
-2. 将 [`gtterminal-0.6.9-mc1.7.10.jar`](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/download/0.6.9/gtterminal-0.6.9-mc1.7.10.jar) 放进该文件夹。联机时客户端和服务器都要安装相同版本，重启后生效。GitHub 的 Source code 压缩包只用于开发。
+2. 将 [`gtterminal-0.6.10-mc1.7.10.jar`](https://github.com/Blangyas255/GTNH-Advanced-Multiblock-Projector/releases/download/0.6.10/gtterminal-0.6.10-mc1.7.10.jar) 放进该文件夹。联机时客户端和服务器都要安装相同版本，重启后生效。GitHub 的 Source code 压缩包只用于开发。
 3. 进入世界，在 NEI 里搜索「高级多方块投影仪」。已有旧终端的玩家可沿用原物品。新合成只需下表中的材料。
 
 | 工作台左列 | 中列 | 右列 |
@@ -34,7 +41,7 @@
 | --- | --- |
 | ![第一页的重复次数、镜像、模式和 ME 取料开关](docs/images/home.png) | ![第二页的搜索框、筛选列表和模板卡片](docs/images/templates.png) |
 
-1. **选模板。** 在「布置模板」中搜索机器名或注册号，左键点卡片主体。右上角的星标用来收藏，右键卡片查 NEI 配方。搜索只作用于当前列表，找不到时切回「全部」。「最近使用」保留 64 项。
+1. **选模板。** 在「布置模板」中搜索机器名、拼音、拼音首字母或注册号，左键点卡片主体。右上角的星标用来收藏，右键卡片查 NEI 配方。搜索只作用于当前列表，找不到时切回「全部」。「最近使用」保留 64 项。
 2. **看模型。** 拖动模型旋转视角，滚轮缩放。左键点一个方块可查看可替换材料。相同结构规则的位置可能一起变化，选好后核对模型。改变视角不会改变机器的放置朝向。
 3. **调尺寸。** 拖动「重复次数」或点数值精调。主值范围为 1–648，各机器自行解释层数、长度或环数。装配线设为 1 时是 50 格，设为 16 时是 160 格。大模型会分帧加载，等尺寸和格数出现再确认。
 4. **选舱室。** 首页「无舱室模式」优先用外壳。要放舱室，在当前蓝图打开「放置舱室」并核对具体部件。必要的能源仓、输入输出仓或总线仍需满足该机器的成型条件。
@@ -124,7 +131,9 @@ tickBudgetMs=10
 instantBuild=true
 ```
 
-`tickBudgetMs` 控制准备阶段的预算。集中提交大型结构仍可能超过 50 毫秒。对长刻敏感的服务器可将 `instantBuild` 设为 `false`。投影仪不会强行加载区块，跨区块搭建时要确保整片场地已加载。
+`tickBudgetMs` 控制准备和常规处理的预算。`instantBuild=true` 开启快速处理。使用绑定的 ME 网络连续建造时，支持批量放置的巨构会把大量普通方块按空间分组，跨游戏刻写入。提交一次即可。每组分别核对权限和材料，操作中断后已放置部分保留。使用 ME 返料拆除三环神锻、兰波顿工厂等受支持的巨构时，服务器按位置分段拆除并逐段结算，舱室按确认选项最后处理。未分段的结构仍可能集中拆除。第三方回调、区块生成、光照和主机检查都可能使单刻超过 50 毫秒。对长刻敏感的服务器可将 `instantBuild` 设为 `false`。可解析的结构会申请临时强加载，无法解析范围时请先加载完整场地。
+
+明确未入库的批量返料只会重试原绑定节点和原网络。换绑、重启或网络重建后无法确认原网络时，退到背包，放不下的部分继续保留。ME 接口未确认的交易会在玩家持久数据的 `gtterminal.uncertainTransfers` 中单独记录，请管理员对照库存和日志处理。自动重放可能造成重复入库。
 
 ## 常见问题
 
@@ -171,7 +180,7 @@ instantBuild=true
 
 ### Windows 备用构建
 
-原有 `./build.ps1` 使用带 javac 的现代 JDK 和 PowerShell，按 `tools/dependencies.json` 校验下载依赖。已有缓存时可传入 `-DependencyCache`。产物为 `build/gtterminal-0.6.9-mc1.7.10.jar`。此路径还会检查生产环境的符号引用、语言键和资源。
+原有 `./build.ps1` 使用带 javac 的现代 JDK 和 PowerShell，按 `tools/dependencies.json` 校验下载依赖。已有缓存时可传入 `-DependencyCache`。产物为 `build/gtterminal-0.6.10-mc1.7.10.jar`。此路径还会检查生产环境的符号引用、语言键和资源。
 
 ## 许可证
 
@@ -185,6 +194,8 @@ Copyright © 2026 Blangyas255。项目代码采用 [GPL-3.0-only](LICENSE)。官
 | TemplateLibrary、TemplateView、LayoutScene、Blueprint | 枚举可见机器、蓝图投影、定位、服务端验证和主机扣料 |
 | PreviewScreen、PreviewMesh、ChoicePanel、TierSelector | 预览、模型拾取、材料和等级选择 |
 | PreparedStructure、NativePlan、IdlePlan | 面向可识别主机的只读预检、运行时结构和提前准备 |
+| WorkChunks、LightSequence、LightPreload | 临时区块加载、分段光照计算与现场验证 |
+| SectionNotice、SectionSwap、VisualBatch | 客户端施工范围通知和地形模型同步显示 |
 | BuildManager、TerminalWalk | 服务端任务、原控制器建造、冷却及复检 |
 | BulkPayment、MaterialRoute、BoundNetwork、CraftOrders | ME 结算、可回收余料、合成报价和下单 |
 | UltimateWork、StructuralPart、MagicStructure | 换级、拆除、设备保护及三种魔法结构 |

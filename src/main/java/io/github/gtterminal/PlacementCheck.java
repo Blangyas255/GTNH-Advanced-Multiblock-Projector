@@ -33,7 +33,7 @@ final class PlacementCheck {
     private final EntityPlayerMP actor;
     private final World world;
     private StructureFootprint shape;
-    private Iterator<TerminalWalk.Part> pieces;
+    private Iterator<TerminalWalk.Part> pieces, creativePieces;
     private TerminalWalk.Cursor cursor;
     private final Map<Long, Clash> clashes = new LinkedHashMap<>();
     private Map<Long, Clash> approved;
@@ -304,11 +304,22 @@ final class PlacementCheck {
     // A normal creative construct() may replace occupied cells without a callback.
     // Only invoke placement for air, and keep matching blocks and hatches intact.
     @SuppressWarnings("unchecked")
-    void creative() throws Reject {
+    boolean creative(long deadline) throws Reject {
         validate();
-        for (TerminalWalk.Part piece : shape.parts) {
-            TerminalWalk.Cursor cur = new TerminalWalk.Cursor(piece);
+        IStructureElement<?> socket = shape.chipSocket();
+        Block casing = null;
+        int nativeSockets = Settings.read(job.trigger, Option.HATCH) > 0 ? 20 : 0;
+        boolean giant = ColdPreview.EARTH.equals(
+            job.target.getClass()
+                .getName());
+        if (creativePieces == null) creativePieces = shape.parts.iterator();
+        int steps = 0;
+        while (cursor != null || creativePieces.hasNext()) {
+            if (cursor == null) cursor = new TerminalWalk.Cursor(creativePieces.next());
+            TerminalWalk.Cursor cur = cursor;
+            TerminalWalk.Part piece = cur.part;
             while (cur.index < piece.elements.length) {
+                if (giant && steps++ > 0 && System.nanoTime() >= deadline) return false;
                 IStructureElement<Object> el = (IStructureElement<Object>) piece.elements[cur.index];
                 if (cur.navigate(el)) continue;
                 int[] pos = cur.position();
@@ -321,8 +332,19 @@ final class PlacementCheck {
                     throw new Reject("denied");
                 if (world.getTileEntity(x, y, z) != null) throw new Reject("changed");
                 if ((cur.index & 127) == 0) validate();
+                boolean shell = el == socket && nativeSockets-- <= 0;
+                if (shell && casing == null) {
+                    casing = shape.chipCasing(el, x, y, z);
+                    if (casing == null) throw new Reject("unsupported");
+                    validate();
+                    if (world.getBlock(x, y, z) != Blocks.air || world.getTileEntity(x, y, z) != null)
+                        throw new Reject("changed");
+                }
                 BlockSnapshot snap = BlockSnapshot.getBlockSnapshot(world, x, y, z);
-                el.placeBlock(shape.context, world, x, y, z, job.trigger.copy());
+                if (shell) {
+                    job.walk.deferredCheck = true;
+                    if (!world.setBlock(x, y, z, casing, 10, 3)) throw new Reject("changed");
+                } else el.placeBlock(shape.context, world, x, y, z, job.trigger.copy());
                 if (world.getBlock(x, y, z) == Blocks.air) continue;
                 if (ForgeEventFactory.onPlayerBlockPlace(actor, snap, ForgeDirection.getOrientation(job.side))
                     .isCanceled()) {
@@ -330,6 +352,9 @@ final class PlacementCheck {
                     throw new Reject("protected");
                 }
             }
+            cursor = null;
         }
+        if (socket != null) job.validateFinal();
+        return true;
     }
 }

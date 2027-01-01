@@ -56,8 +56,99 @@ final class LayoutScene {
         return true;
     }
 
+    private static final ModelHistory<Key, PreviewMesh> history = new ModelHistory<>(
+        3,
+        600000,
+        Key::same,
+        PreviewMesh::size,
+        PreviewMesh::freeLists);
+    private Key current;
+    private PreviewMesh previous;
+    private Key previousKey;
+
+    static void clearCache() {
+        history.clear();
+    }
+
+    PreviewMesh display() {
+        return done ? mesh : previous;
+    }
+
+    private void retirePrevious() {
+        if (previous != null) history.save(previousKey, previous);
+        previous = null;
+        previousKey = null;
+    }
+
+    private void leaveScene(Key next) {
+        if (previous != null && !previousKey.sameHosts(next)) retirePrevious();
+        if (mesh == null) return;
+        if (done && !partial && !conflict && !limited && mesh.size() > 1 && current != null) {
+            mesh.inspect(null);
+            // A large single-node scene can itself be the guide mesh.
+            sources.values()
+                .removeIf(s -> s.mesh == mesh);
+            retirePrevious();
+            if (current.sameHosts(next) && mesh.size() <= 600000) {
+                previousKey = current;
+                previous = mesh;
+            } else history.save(current, mesh);
+        } else mesh.freeLists();
+        mesh = null;
+    }
+
+    private static final class Key {
+
+        final int[] layout;
+        final ItemStack[] items;
+
+        Key(LayoutScene scene) {
+            layout = scene.data();
+            items = new ItemStack[scene.nodes.size()];
+            Minecraft mc = Minecraft.getMinecraft();
+            for (int i = 0; i < items.length; i++) {
+                Blueprint.Node n = scene.nodes.get(i);
+                items[i] = Settings.trigger(n.configuration(mc.thePlayer.getHeldItem()), mc.thePlayer);
+                Settings.forController(items[i], n.spec.example);
+            }
+        }
+
+        boolean sameHosts(Key other) {
+            if (other == null || layout.length != other.layout.length) return false;
+            for (int k = 0; k < layout.length; k += Blueprint.STRIDE)
+                if (layout[k] != other.layout[k] || layout[k + 1] != other.layout[k + 1]) return false;
+            return true;
+        }
+
+        boolean same(Key other) {
+            if (other == null || !java.util.Arrays.equals(layout, other.layout)) return false;
+            for (int i = 0; i < items.length; i++)
+                if (!ItemStack.areItemStacksEqual(items[i], other.items[i])) return false;
+            return true;
+        }
+    }
+
     void rebuild() {
-        if (mesh != null) mesh.freeLists();
+        Key next = new Key(this);
+        if (next.same(current)) return;
+        PreviewMesh hit = history.take(next);
+        leaveScene(next);
+        current = next;
+        if (next.same(previousKey)) {
+            hit = previous;
+            previous = null;
+            previousKey = null;
+        }
+        if (hit != null && hit.reusable()) {
+            retirePrevious();
+            mesh = hit;
+            sources.clear();
+            sampled = i = offset = 0;
+            partial = limited = conflict = false;
+            done = true;
+            return;
+        }
+        if (hit != null) hit.freeLists();
         mesh = new PreviewMesh();
         mesh.schematic = true;
         i = offset = 0;
@@ -79,7 +170,9 @@ final class LayoutScene {
     }
 
     void close() {
-        if (mesh != null) mesh.freeLists();
+        leaveScene(null);
+        current = null;
+        done = false;
         sources.clear();
     }
 
@@ -175,6 +268,7 @@ final class LayoutScene {
                 && n.x == s.ox
                 && n.y == s.oy
                 && n.z == s.oz) {
+                retirePrevious();
                 mesh = s;
                 i++;
                 done = true;
@@ -199,8 +293,11 @@ final class LayoutScene {
                     mesh.element = c.element instanceof java.lang.ref.WeakReference
                         ? ((java.lang.ref.WeakReference<?>) c.element).get()
                         : c.element;
-                    mesh.add(x, y, z, c.icons, tint, s.anchored ? i : -1);
-                    PreviewMesh.Cell added = mesh.cell(x, y, z);
+                    PreviewMesh.Cell added = mesh.put(x, y, z, c.icons, tint, s.anchored ? i : -1);
+                    if (added == null) {
+                        partial = true;
+                        continue;
+                    }
                     added.sample = c.sample;
                     added.plate = c.plate;
                 }
@@ -212,13 +309,15 @@ final class LayoutScene {
             if (s == null || s.anchored || nodes.size() > 1) conflict |= conflicts(n.x, n.y, n.z);
             mesh.element = null;
             if (s == null || !s.anchored || s.size() <= 1 || limited) {
-                mesh.add(n.x, n.y, n.z, anchor(n), null, i);
-                mesh.cell(n.x, n.y, n.z).sample = n.spec.item;
+                PreviewMesh.Cell controller = mesh.put(n.x, n.y, n.z, anchor(n), null, i);
+                if (controller == null) partial = true;
+                else controller.sample = n.spec.item;
             }
             i++;
             offset = 0;
         }
         if (i >= nodes.size()) {
+            retirePrevious();
             mesh.finish();
             done = true;
         }

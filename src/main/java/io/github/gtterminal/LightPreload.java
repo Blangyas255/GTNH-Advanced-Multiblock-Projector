@@ -46,6 +46,41 @@ final class LightPreload {
     private final LightCalculation data;
     private int step, fill;
     private Future<LightCalculation> result;
+    private LightSequence sequence;
+    private boolean local;
+
+    void partition(int[] order, int[] ends) {
+        if (result != null) throw new IllegalStateException("Already submitted");
+        sequence = new LightSequence(data, order, ends);
+    }
+
+    LightPreload frame(int index) {
+        if (sequence == null) return this;
+        if (skip || !completed) return null;
+        LightCalculation f = sequence.frames[index];
+        return f == null || f.unexpected > 0 ? null : new LightPreload(this, f);
+    }
+
+    private LightPreload(LightPreload parent, LightCalculation f) {
+        world = parent.world;
+        data = f;
+        x0 = parent.x0 + f.offsetX;
+        z0 = parent.z0 + f.offsetZ;
+        y0 = parent.y0;
+        top = parent.top;
+        xs = ys = zs = null;
+        ids = null;
+        count = f.changes.length;
+        local = completed = true;
+        chunks = new Chunk[f.nx * f.nz];
+        sections = new Section[f.beforeSun.length];
+        for (int i = 0; i < chunks.length; i++) {
+            int from = (i / f.nx + (f.offsetZ >> 4)) * parent.data.nx + (f.offsetX >> 4) + i % f.nx;
+            chunks[i] = parent.chunks[from];
+            System.arraycopy(parent.sections, from * f.ny, sections, i * f.ny, f.ny);
+        }
+    }
+
     private boolean installed, skip, discarded, completed;
 
     void discard() {
@@ -68,7 +103,7 @@ final class LightPreload {
     }
 
     private static LightPreload create(PreparedStructure s, World world, int[] xs, int[] ys, int[] zs, int count) {
-        if (count < 8192 || world.provider.hasNoSky
+        if (count < 4096 || world.provider.hasNoSky
             || Boolean.getBoolean("gtterminal.nativeLighting")
             || !Loader.isModLoaded("archaicfix")) return null;
         LIVE.removeIf(ref -> {
@@ -266,12 +301,16 @@ final class LightPreload {
         return Math.min(15, Math.max(0, colored(block) ? COLORS.get(block.getClass())[meta] : block.getLightValue()));
     }
 
+    private static int opacity(Chunk chunk, int x, int y, int z) {
+        return Math.min(15, Math.max(0, chunk.func_150808_b(x, y, z)));
+    }
+
     // Match the Forge accessor used by the live engine. A Thaumcraft node, for
     // example, can emit 8 at its actual position even though its Block emits 0.
     // -1 means a dynamic property could not be proven. Use native lighting then.
     private int properties(Block b, Chunk chunk, int x, int y, int z) {
         if (b == Blocks.air) return 0;
-        int op = Math.min(15, Math.max(0, chunk.func_150808_b(x, y, z)));
+        int op = opacity(chunk, x, y, z);
         int emit = Planes.fixed(b) ? emitted(b, colored(b) ? chunk.getBlockMetadata(x, y, z) : 0)
             : LiveEmission.read(b, world, (chunk.xPosition << 4) + x, y, (chunk.zPosition << 4) + z);
         return emit < 0 || emit > 15 ? -1 : (op << 4) | emit;
@@ -298,19 +337,25 @@ final class LightPreload {
         section.optics = new byte[4096];
         boolean fixed = true;
         Block last = null;
+        int constant = -1;
+        int bottom = y0 + (sy << 4);
         for (int a = 0; a < 4096; a++) {
             int x = a & 15, z = (a >> 4) & 15, y = a >> 8;
             Block b = storage.getBlockByExtId(x, y, z);
             if (b == Blocks.air) continue;
             if (b != last) {
                 fixed = Planes.fixed(b);
+                // Only the known, metadata-independent emitters can share a value.
+                // Opacity, coloured lamps and tile-driven light remain per-position.
+                constant = fixed && !colored(b) ? emitted(b, 0) : -1;
                 last = b;
             }
             if (!fixed) {
                 if (section.dynamic == null) section.dynamic = new java.util.BitSet(4096);
                 section.dynamic.set(a);
             }
-            int value = properties(b, c, x, y0 + (sy << 4) + y, z);
+            int value = constant >= 0 ? (opacity(c, x, bottom + y, z) << 4) | constant
+                : properties(b, c, x, bottom + y, z);
             require(value >= 0);
             byte info = (byte) value;
             section.optics[a] = info;
@@ -335,7 +380,7 @@ final class LightPreload {
                 data.changes[fill++] = (pos << 8) | (opacity[id] << 4) | emission[id];
             }
             if (result == null) {
-                result = WORKER.submit(data);
+                result = sequence == null ? WORKER.submit(data) : WORKER.submit(sequence);
                 return false;
             }
             if (!result.isDone()) return false;
@@ -383,11 +428,23 @@ final class LightPreload {
     private int exact;
 
     private boolean valid() {
+        Chunk[] refreshed = null;
         for (int i = 0; i < chunks.length; i++) {
-            Chunk c = chunks[i];
             int dx = (i % data.nx) * 16, dz = (i / data.nx) * 16;
-            if (!c.isChunkLoaded || !world.blockExists(x0 + dx, 64, z0 + dz)
-                || world.getChunkFromBlockCoords(x0 + dx, z0 + dz) != c) return different(i, -1, "unloaded");
+            if (!world.blockExists(x0 + dx, 64, z0 + dz)) return different(i, -1, "unloaded");
+            Chunk c = world.getChunkFromBlockCoords(x0 + dx, z0 + dz);
+            if (c == null || !c.isChunkLoaded
+                || c.worldObj != world
+                || c.xPosition != ((x0 + dx) >> 4)
+                || c.zPosition != ((z0 + dz) >> 4)
+                || c.getBlockStorageArray().length != 16) return different(i, -1, "invalid chunk");
+            // A disk read can replace the Chunk object after preflight. Validate the
+            // entire replacement against the snapshot before publishing any references.
+            boolean reloaded = c != chunks[i];
+            if (reloaded) {
+                if (refreshed == null) refreshed = chunks.clone();
+                refreshed[i] = c;
+            }
             for (int j = 0; j < 256; j++)
                 if (data.height[dx + (j & 15) + (dz + (j >> 4)) * data.w] + y0 != c.heightMap[j])
                     return different(i, -1, "height " + j);
@@ -397,16 +454,17 @@ final class LightPreload {
                 int band = (y0 >> 4) + k;
                 ExtendedBlockStorage current = now[band];
                 Section old = sections[section];
+                byte[] prior = data.priorEdits == null ? null : data.priorEdits[section];
                 if (current == null) {
-                    if (data.beforeSun[section] != null) return different(i, band, "section removed");
+                    if (prior != null || data.beforeSun[section] != null) return different(i, band, "section removed");
                     continue;
                 }
                 if (!Arrays.equals(current.getSkylightArray().data, data.beforeSun[section]))
                     return different(i, band, "skylight");
                 if (!Arrays.equals(current.getBlocklightArray().data, data.beforeLamp[section]))
                     return different(i, band, "block light");
-                if (current.isEmpty() && old.optics == null) continue;
-                boolean identical = Planes.same(old.identity, current);
+                if (prior == null && current.isEmpty() && old.optics == null) continue;
+                boolean identical = prior == null && !reloaded && Planes.same(old.identity, current);
                 if (identical && old.dynamic == null) {
                     exact++;
                     continue;
@@ -417,19 +475,31 @@ final class LightPreload {
                     int x = n & 15, z = (n >> 4) & 15, y = n >> 8;
                     Block b = current.getBlockByExtId(x, y, z);
                     int info = properties(b, c, x, (band << 4) + y, z);
-                    if (info != (old.optics == null ? 0 : old.optics[n] & 255)) return different(
-                        i,
-                        band,
-                        "opacity/emission " + x
-                            + ","
-                            + y
-                            + ","
-                            + z
-                            + " "
-                            + b.getClass()
-                                .getSimpleName());
+                    if (info != (prior != null ? prior[n] & 255 : old.optics == null ? 0 : old.optics[n] & 255))
+                        return different(
+                            i,
+                            band,
+                            "opacity/emission " + x
+                                + ","
+                                + y
+                                + ","
+                                + z
+                                + " "
+                                + b.getClass()
+                                    .getSimpleName());
                 }
             }
+        }
+        if (refreshed != null) {
+            // A mod can trigger another load from a dynamic light getter.
+            for (int i = 0; i < refreshed.length; i++) {
+                Chunk c = refreshed[i];
+                int x = c.xPosition << 4, z = c.zPosition << 4;
+                if (!c.isChunkLoaded || !world.blockExists(x, 64, z) || world.getChunkFromBlockCoords(x, z) != c)
+                    return different(i, -1, "changed during validation");
+            }
+            System.arraycopy(refreshed, 0, chunks, 0, chunks.length);
+            LOG.info("Verified light snapshot across a chunk reload");
         }
         return true;
     }
@@ -438,13 +508,13 @@ final class LightPreload {
     // executes all ordinary block methods and enqueues the game's own checks at every edit.
     boolean begin() {
         discarded = true;
-        if (skip || !completed || result == null || !result.isDone()) return false;
+        if (skip || !completed || !local && (sequence != null || result == null || !result.isDone())) return false;
         long start = System.nanoTime();
         if (!valid()) {
             LOG.info("Lighting inputs changed; native relight retained");
             return false;
         }
-        LOG.info(
+        if (!local) LOG.info(
             "Verified precomputed light in " + (System.nanoTime() - start) / 1e6
                 + " ms. Intact fixed sections="
                 + exact);

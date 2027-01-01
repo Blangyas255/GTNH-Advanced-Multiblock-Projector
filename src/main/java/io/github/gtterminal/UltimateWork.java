@@ -3,6 +3,7 @@ package io.github.gtterminal;
 import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
 import java.util.Iterator;
@@ -78,6 +79,12 @@ public final class UltimateWork {
 
     static boolean pending() {
         return !JOBS.isEmpty();
+    }
+
+    static boolean applying() {
+        return JOBS.size() == 1 && JOBS.values()
+            .iterator()
+            .next().phase == Phase.APPLY;
     }
 
     static boolean pending(EntityPlayerMP p) {
@@ -461,7 +468,10 @@ public final class UltimateWork {
             .removeIf(r -> r.until < now || r.tile.get() == null || (!r.magic && r.target.get() == null));
     }
 
+    private final WorkChunks chunks = new WorkChunks();
+
     private void flush() {
+        chunks.close();
         if (updates != null) updates.flush();
         if (removal != null) removal.discard();
     }
@@ -537,7 +547,7 @@ public final class UltimateWork {
     private final AutoPlaceEnvironment env;
     private final Set<TerminalWalk.Part> parts = new LinkedHashSet<>();
     private List<Change> changes = new ArrayList<>();
-    private final List<double[]> protectedAreas = new ArrayList<>();
+    private final ProtectedAreas protectedAreas = new ProtectedAreas();
     private int shared, unsafe;
     private final int[] retained = new int[6];
 
@@ -562,24 +572,39 @@ public final class UltimateWork {
     private final int mode;
     private final Positions seen = new Positions();
 
-    private static final class Positions {
+    static final class Positions {
 
-        long[] keys = new long[512];
-        int size;
+        private long[] keys = new long[512], masks = new long[512];
+        private int size;
 
-        boolean add(long value) {
-            // y uses twelve bits but the server only permits y=0..255, so bit 11
-            // is a reliable nonzero marker even at the origin.
-            long key = value | 0x800L;
+        // The same 4 x 4 x 4 layout as the preview, without retaining any cells.
+        // Keep the original 26/26/12 coordinate ranges. The low two bits per
+        // axis select a voxel and the extra high bit reserves zero for empty slots.
+        boolean add(int x, int y, int z) {
+            long key = (1L << 58) | (((x >> 2) & 0xffffffL) << 34)
+                | (((z >> 2) & 0xffffffL) << 10)
+                | ((y >> 2) & 0x3ff);
+            long bit = 1L << ((x & 3) | ((z & 3) << 2) | ((y & 3) << 4));
             int slot = find(key);
-            if (keys[slot] != 0) return false;
-            keys[slot] = key;
-            if (++size * 2 > keys.length) {
-                long[] old = keys;
-                keys = new long[old.length * 2];
-                for (long v : old) if (v != 0) keys[find(v)] = v;
+            if ((masks[slot] & bit) != 0) return false;
+            masks[slot] |= bit;
+            if (keys[slot] == 0) {
+                keys[slot] = key;
+                if (++size * 2 > keys.length) resize(keys.length * 2);
             }
             return true;
+        }
+
+        private void resize(int capacity) {
+            long[] old = keys, bits = masks;
+            keys = new long[capacity];
+            masks = new long[capacity];
+            if (size == 0) return;
+            for (int i = 0; i < old.length; i++) if (old[i] != 0) {
+                int at = find(old[i]);
+                keys[at] = old[i];
+                masks[at] = bits[i];
+            }
         }
 
         private int find(long k) {
@@ -591,7 +616,7 @@ public final class UltimateWork {
         }
 
         void clear() {
-            keys = null;
+            keys = masks = null;
         }
     }
 
@@ -735,8 +760,7 @@ public final class UltimateWork {
             return true;
         }
         if (chip) invalidateStructure();
-        else if (!multi.getField("mMachine")
-            .getBoolean(machine)) return false;
+        else if (!formedField.getBoolean(machine)) return false;
         capture = this;
         try {
             if (!(Boolean) check.invoke(machine, true, tile) || parts.isEmpty()) return false;
@@ -803,8 +827,7 @@ public final class UltimateWork {
             }
             if (!base.isInstance(obj)) continue;
             Object m = meta.invoke(obj);
-            if (!multi.isInstance(m) || !multi.getField("mMachine")
-                .getBoolean(m)) continue;
+            if (!multi.isInstance(m) || !formedField.getBoolean(m)) continue;
             Object v = center.invoke(m);
             if (v == null) continue;
             Class<?> type = v.getClass();
@@ -819,16 +842,59 @@ public final class UltimateWork {
         }
     }
 
-    private boolean shared(int x, int y, int z) {
-        for (double[] area : protectedAreas) {
-            if (Math.abs(x - area[0]) <= area[3] && Math.abs(y - area[1]) <= area[3]
-                && Math.abs(z - area[2]) <= area[3]) return true;
+    // The loaded machine list can span many bases. Cache only candidates for a chunk in
+    // the current scan. A cache collision costs a rescan, never a missed protection.
+    static final class ProtectedAreas {
+
+        private final List<double[]> all = new ArrayList<>();
+        private static final double[][] EMPTY = new double[0][];
+        private final double[][][] chunks = new double[256][][];
+        private final long[] keys = new long[chunks.length];
+        private boolean indexed;
+
+        void clear() {
+            all.clear();
+            Arrays.fill(chunks, null);
+            indexed = false;
         }
-        return false;
+
+        void add(double[] area) {
+            if (indexed) {
+                Arrays.fill(chunks, null);
+                indexed = false;
+            }
+            all.add(area);
+        }
+
+        private double[][] candidates(int x, int z) {
+            int left = x & ~15, front = z & ~15;
+            int slot = (left & 240) | ((front >> 4) & 15);
+            long key = (long) left << 32 | (front & 0xffffffffL);
+            if (chunks[slot] != null && keys[slot] == key) return chunks[slot];
+            List<double[]> hits = null;
+            for (int i = 0; i < all.size(); i++) {
+                double[] a = all.get(i);
+                if (a[0] + a[3] < left || a[0] - a[3] > left + 15 || a[2] + a[3] < front || a[2] - a[3] > front + 15)
+                    continue;
+                if (hits == null) hits = new ArrayList<>(4);
+                hits.add(a);
+            }
+            indexed = true;
+            keys[slot] = key;
+            return chunks[slot] = hits == null ? EMPTY : hits.toArray(EMPTY);
+        }
+
+        boolean contains(int x, int y, int z) {
+            if (all.isEmpty()) return false;
+            for (double[] a : candidates(x, z)) {
+                if (Math.abs(x - a[0]) <= a[3] && Math.abs(y - a[1]) <= a[3] && Math.abs(z - a[2]) <= a[3]) return true;
+            }
+            return false;
+        }
     }
 
-    private static long pack(int x, int y, int z) {
-        return ((long) x << 38) | ((z & 0x3ffffffL) << 12) | (y & 0xfffL);
+    private boolean shared(int x, int y, int z) {
+        return protectedAreas.contains(x, y, z);
     }
 
     @SuppressWarnings("unchecked")
@@ -837,8 +903,8 @@ public final class UltimateWork {
         int upper = 0;
         for (TerminalWalk.Part part : parts) upper += Math.min(MaintenanceTiming.MAX - upper, part.elements.length);
         if (upper < 8192) return;
-        int capacity = MaintenanceTiming.positionCapacity(upper);
-        if (capacity > seen.keys.length) seen.keys = new long[capacity];
+        int capacity = MaintenanceTiming.positionCapacity(upper / 8);
+        if (capacity > seen.keys.length) seen.resize(capacity);
         changes = new ArrayList<>(upper);
     }
 
@@ -916,7 +982,7 @@ public final class UltimateWork {
                 continue;
             }
             if (te != null) {
-                if (!dismantle || te == tile || auxiliary.contains(cursor.part) || !seen.add(pack(x, y, z))) continue;
+                if (!dismantle || te == tile || auxiliary.contains(cursor.part) || !seen.add(x, y, z)) continue;
                 if (shared(x, y, z)) {
                     shared++;
                     continue;
@@ -958,7 +1024,7 @@ public final class UltimateWork {
             if (magic != null && dismantle) {
                 ItemStack original = magic.pillarTop(b, meta, y);
                 if (original != null) {
-                    if (!seen.add(pack(x, y, z))) continue;
+                    if (!seen.add(x, y, z)) continue;
                     if (shared(x, y, z)) {
                         shared++;
                         continue;
@@ -1050,7 +1116,7 @@ public final class UltimateWork {
                 }
                 if (target == null || target.isItemEqual(old)) continue;
             }
-            if (!seen.add(pack(x, y, z))) continue;
+            if (!seen.add(x, y, z)) continue;
             if (shared(x, y, z) || (isCoil && (Boolean) activeCoil.invoke(null, world, x, y, z))) {
                 if (!dismantle) throw new Reject("shared");
                 shared++;
@@ -1128,15 +1194,33 @@ public final class UltimateWork {
     private boolean burst;
     private LightPreload removal;
     private boolean lightReady;
+    private SectionNotice.Area area;
+    private int[] removalCuts;
+    private int removalFrame;
+    private long removalCost;
+    private int validated;
+    private boolean prechecked;
+
+    private static int sectionOrder(Change c, int lowX, int lowZ, int width) {
+        int row = (c.z >> 4) - lowZ, column = (c.x >> 4) - lowX;
+        if ((row & 1) != 0) column = width - 1 - column;
+        return (row * width + column) * 16 + (c.y >> 4);
+    }
+
+    private boolean groupable(Change c) {
+        // On GT machines the only checked non-port tile handled here is a beacon.
+        return c.state == null
+            || chip && !c.port() && c.old.getItem() == net.minecraft.item.Item.getItemFromBlock(Blocks.beacon);
+    }
 
     // Stable counting pass over a bounded set of sections, before confirmation.
-    // Leave previous receipts and every tile entity in their original positions.
+    // Never reorder previous receipts, paired magic blocks or optional hatches.
     private void groupOrdinary(int end) {
         int loX = Integer.MAX_VALUE, loZ = Integer.MAX_VALUE, hiX = Integer.MIN_VALUE, hiZ = Integer.MIN_VALUE;
         int free = 0;
         for (int k = index; k < end; k++) {
             Change c = changes.get(k);
-            if (c.state != null) continue;
+            if (!groupable(c)) continue;
             if (c.y < 0 || c.y > 255) return;
             loX = Math.min(loX, c.x >> 4);
             loZ = Math.min(loZ, c.z >> 4);
@@ -1149,7 +1233,7 @@ public final class UltimateWork {
         int[] starts = new int[wide * (hiZ - loZ + 1) * 16];
         for (int k = index; k < end; k++) {
             Change c = changes.get(k);
-            if (c.state == null) starts[(((c.z >> 4) - loZ) * wide + (c.x >> 4) - loX) * 16 + (c.y >> 4)]++;
+            if (groupable(c)) starts[sectionOrder(c, loX, loZ, wide)]++;
         }
         int cursor = 0;
         for (int k = 0; k < starts.length; k++) {
@@ -1160,11 +1244,10 @@ public final class UltimateWork {
         Change[] grouped = new Change[free];
         for (int k = index; k < end; k++) {
             Change c = changes.get(k);
-            if (c.state == null)
-                grouped[starts[(((c.z >> 4) - loZ) * wide + (c.x >> 4) - loX) * 16 + (c.y >> 4)]++] = c;
+            if (groupable(c)) grouped[starts[sectionOrder(c, loX, loZ, wide)]++] = c;
         }
         cursor = 0;
-        for (int k = index; k < end; k++) if (changes.get(k).state == null) changes.set(k, grouped[cursor++]);
+        for (int k = index; k < end; k++) if (groupable(changes.get(k))) changes.set(k, grouped[cursor++]);
     }
 
     private void prepareRemoval() throws Reject {
@@ -1211,14 +1294,23 @@ public final class UltimateWork {
             .port()) n--;
         if (n < 8192) return;
         if ((god || chip || star) && !resuming) groupOrdinary(index + n);
+        area = new SectionNotice.Area();
         int[] xs = new int[n], ys = new int[n], zs = new int[n];
         for (int i = 0; i < n; i++) {
             Change c = changes.get(i + index);
             xs[i] = c.x;
             ys[i] = c.y;
             zs[i] = c.z;
+            area.add(c.x, c.y, c.z);
         }
         removal = LightPreload.remove(world, xs, ys, zs);
+        if (god || chip || star) {
+            int[] order = new int[n];
+            for (int j = 0; j < n; j++) order[j] = j;
+            removalBase = index;
+            removalCuts = MaintenanceTiming.removalEnds(n);
+            if (removal != null) removal.partition(order, removalCuts);
+        }
     }
 
     private boolean relightReady(long deadline) {
@@ -1254,33 +1346,51 @@ public final class UltimateWork {
             .matches(world, true)) throw new Reject("changed");
     }
 
-    private void removeAll() throws ReflectiveOperationException, Reject {
+    private boolean resumedChecked;
+    private int removalBase;
+
+    private void removeWindow(long deadline) throws ReflectiveOperationException, Reject {
         int first = index;
-        long begin = System.nanoTime(), deadline = begin + 14000000000L;
         findNeighbours();
         guard();
         route.validate();
-        recheckCompleted();
+        boolean paced = removalCuts != null;
         SectionUpdates packets = god || chip || star ? SectionUpdates.create(world, changes.size() - index) : null;
-        for (int i = index; i < changes.size(); i++) protect(changes.get(i), packets);
-        long verified = System.nanoTime();
+        // Finish a full read-only pass after confirmation, then check every cell again
+        // immediately before its Forge event. Never rescan the tail on every slice.
+        if (!prechecked) {
+            while (validated < changes.size()) {
+                if ((validated & 255) == 0 && System.nanoTime() >= deadline) return;
+                Change c = changes.get(validated);
+                if (validated < first) {
+                    if (!c.matches(world, true)) throw new Reject("changed");
+                } else protect(c, packets);
+                validated++;
+            }
+            prechecked = true;
+            if (paced && deadline - System.nanoTime() < 5000000L) return;
+        }
+        if (paced) chunks.beginDisplay(world, area);
+        boolean body = paced && removalFrame < removalCuts.length;
+        int stop = body ? removalBase + removalCuts[removalFrame] : changes.size();
+        LightPreload light = removal == null || paced && !body ? null : removal.frame(removalFrame);
         boolean bag = route.kind() == 0;
         BulkPayment returns = creative ? null : bag ? new BulkPayment(p, null) : route.returns();
         try (BulkPayment bill = returns) {
-            boolean lit = removal != null && removal.begin();
+            boolean lit = light != null && (body || first == 0) && light.begin();
             try {
-                while (index < changes.size()) {
+                while (index < stop) {
+                    if (!body && index != first && System.nanoTime() >= deadline) break;
                     if (((index - first) & 127) == 0) {
-                        if (index - first == 4096 && (chip || star))
+                        if (index - first == 1024 && (god || chip || star))
                             MachineUpdates.reserve(world, changes.size() - first);
-                        if (System.nanoTime() >= deadline) throw new Reject("changed");
                         guard();
                         route.validate();
                     }
                     Change c = changes.get(index);
-                    if (!c.current(world, packets)) throw new Reject("changed");
+                    protect(c, packets);
                     if (lit && c.port()) {
-                        removal.end(true);
+                        light.end(true);
                         lit = false;
                     }
                     BulkPayment.Line credit = creative ? null : bill.line(c.old);
@@ -1337,47 +1447,41 @@ public final class UltimateWork {
                         continue;
                     }
                     int flags = packets == null || c.state != null ? 0 : packets.flags(c.x, c.y, c.z);
-                    if (!world.setBlock(c.x, c.y, c.z, Blocks.air, 0, flags) || !c.absent(world, packets))
-                        throw new Reject("changed");
+                    if (!MachineUpdates
+                        .write(body && c.state == null ? updates : null, world, c.x, c.y, c.z, Blocks.air, 0, flags)
+                        || !c.absent(world, packets)) throw new Reject("changed");
                     if (credit != null) {
                         credit.credit++;
                         if (bag) credit.fromBag++;
                     }
                     index++;
                     c.removed(world);
-                    if (index == first + 1) invalidateStructure();
+                    if (index == 1) invalidateStructure();
                     if (packets == null || c.state != null) world.markBlockForUpdate(c.x, c.y, c.z);
                     else packets.mark(c.x, c.y, c.z);
                     world.notifyBlockChange(c.x, c.y, c.z, c.before);
                 }
             } finally {
-                if (lit) removal.end(index == changes.size());
-                if (packets != null) packets.report();
+                if (lit) light.end(index == stop);
+                if (packets != null) packets.publish();
             }
-        } finally {
-            LOG.info(
-                "Removed " + (index - first)
-                    + " of "
-                    + (changes.size() - first)
-                    + " in one tick. Verify "
-                    + (verified - begin) / 1e6
-                    + " ms, changes and settlement "
-                    + (System.nanoTime() - verified) / 1e6
-                    + " ms.");
         }
         if (returns != null && returns.unresolved()) throw new Reject("returnCheck");
+        if (body && index == stop) removalFrame++;
     }
 
-    private void replaceAll() throws ReflectiveOperationException, Reject {
+    private void replaceWindow(long deadline) throws ReflectiveOperationException, Reject {
         int first = index;
-        long started = System.nanoTime(), deadline = started + 14000000000L;
+        int end = Math.min(changes.size(), first + 512);
         findNeighbours();
         guard();
         route.validate();
-        recheckCompleted();
-        try (BulkPayment receipts = creative ? null : route.returns();
-            BulkPayment bill = creative ? null : route.returns()) {
-            for (int i = index; i < changes.size(); i++) {
+        if (resuming && !resumedChecked) recheckCompleted();
+        resumedChecked = true;
+        BulkPayment returns = creative ? null : route.returns();
+        BulkPayment payment = creative ? null : route.returns();
+        try (BulkPayment receipts = returns; BulkPayment bill = payment) {
+            for (int i = index; i < end; i++) {
                 Change c = changes.get(i);
                 protect(c);
                 if (c.target == null || c.after == Blocks.air || c.after.hasTileEntity() || c.target.hasTagCompound())
@@ -1385,9 +1489,9 @@ public final class UltimateWork {
                 if (bill != null) bill.line(c.target).required++;
             }
             if (bill != null) bill.reserve();
-            while (index < changes.size()) {
+            while (index < end) {
+                if (index != first && System.nanoTime() >= deadline) break;
                 if (((index - first) & 127) == 0) {
-                    if (System.nanoTime() >= deadline) throw new Reject("changed");
                     guard();
                     route.validate();
                 }
@@ -1402,8 +1506,8 @@ public final class UltimateWork {
                 BlockSnapshot old = BlockSnapshot.getBlockSnapshot(world, c.x, c.y, c.z);
                 boolean committed = false;
                 try {
-                    if (!world.setBlock(c.x, c.y, c.z, c.after, c.to, 0) || !c.matches(world, true))
-                        throw new Reject("changed");
+                    if (!MachineUpdates.write(updates, world, c.x, c.y, c.z, c.after, c.to, 0)
+                        || !c.matches(world, true)) throw new Reject("changed");
                     if (ForgeEventFactory.onPlayerBlockPlace(p, old, ForgeDirection.getOrientation(side))
                         .isCanceled()) throw new Reject("protected");
                     liveCheck();
@@ -1414,7 +1518,7 @@ public final class UltimateWork {
                     }
                     committed = true;
                     index++;
-                    if (index == first + 1) invalidateStructure();
+                    if (index == 1) invalidateStructure();
                 } finally {
                     if (!committed && c.matches(world, true)) {
                         world.setBlock(c.x, c.y, c.z, c.before, c.from, 2);
@@ -1430,13 +1534,8 @@ public final class UltimateWork {
                 world.markBlockForUpdate(c.x, c.y, c.z);
                 world.notifyBlockChange(c.x, c.y, c.z, c.before);
             }
-        } finally {
-            LOG.info(
-                "Changed tiers at " + (index - first)
-                    + " positions in one tick, "
-                    + (System.nanoTime() - started) / 1e6
-                    + " ms including verification and payment.");
         }
+        if (returns != null && (returns.unresolved() || payment.unresolved())) throw new Reject("returnCheck");
     }
 
     private boolean step(long deadline) throws Reject, ReflectiveOperationException {
@@ -1455,6 +1554,7 @@ public final class UltimateWork {
         route.validate();
         switch (phase) {
             case CAPTURE:
+                if (!chunks.prepare(p, tile, machine, trigger, facing, deadline)) return true;
                 expireSaved();
                 Resume saved = SAVED.get(p.getUniqueID());
                 if (saved != null && saved.matches(this)
@@ -1511,15 +1611,31 @@ public final class UltimateWork {
                     if (testIndex < index) {
                         if (!c.matches(world, true)) {
                             if (resuming && !reviewed
-                                && (magic != null ? magic.formed() > 0
-                                    : multi.getField("mMachine")
-                                        .getBoolean(machine))) {
+                                && (magic != null ? magic.formed() > 0 : formedField.getBoolean(machine))) {
                                 SAVED.remove(p.getUniqueID());
                                 index = 0;
                             }
                             throw new Reject("changed");
                         }
                     } else {
+                        // A newly loaded beacon has a different TileEntity instance. Make
+                        // a fresh receipt only before a new review, never after confirmation.
+                        if (resuming && !reviewed
+                            && dismantle
+                            && chip
+                            && c.state != null
+                            && !c.port()
+                            && !c.matches(world, false)
+                            && world.blockExists(c.x, c.y, c.z)
+                            && world.getBlock(c.x, c.y, c.z) == c.before
+                            && world.getBlockMetadata(c.x, c.y, c.z) == c.from) {
+                            StructuralPart live = StructuralPart
+                                .beacon(world.getTileEntity(c.x, c.y, c.z), c.before, c.from);
+                            if (live == null || !ItemStack.areItemStacksEqual(live.item, c.old))
+                                throw new Reject("changed");
+                            c = new Change(c.x, c.y, c.z, c.before, c.from, live.item, null, live);
+                            changes.set(testIndex, c);
+                        }
                         protect(c);
                         if (resuming && !reviewed) route.plan(c.target, c.old);
                     }
@@ -1544,16 +1660,33 @@ public final class UltimateWork {
                         tile.zCoord);
                     return true;
                 }
-                if (burst && !relightReady(deadline)) return true;
-                findNeighbours();
+                // Both burst paths refresh the snapshot immediately before mutating the world.
+                if (burst) {
+                    if (!relightReady(deadline)) return true;
+                } else findNeighbours();
                 tell(p, "start", changes.size() - index);
                 phase = Phase.APPLY;
                 return true;
             case APPLY:
                 if (burst) {
-                    if (dismantle) removeAll();
-                    else replaceAll();
-                    phase = Phase.FINISH;
+                    if (dismantle) {
+                        if (removalCuts == null) removeWindow(System.nanoTime() + MaintenanceTiming.COMMIT_NANOS);
+                        else do {
+                            long began = System.nanoTime();
+                            int old = index;
+                            removeWindow(deadline);
+                            if (index == old) break;
+                            long cost = System.nanoTime() - began;
+                            removalCost = removalCost == 0 ? cost : (removalCost * 2 + cost) / 3;
+                            if (System.nanoTime() + Math.max(cost, removalCost) + 1500000L >= deadline) break;
+                        } while (index < changes.size() && System.nanoTime() < deadline);
+                    } else do {
+                        replaceWindow(deadline);
+                    } while (index < changes.size() && System.nanoTime() < deadline);
+                    if (index == changes.size()) {
+                        if (removalCuts != null && updates != null) updates.afterLastBreak();
+                        phase = Phase.FINISH;
+                    }
                     return true;
                 }
                 if (++rounds % 20 == 0) findNeighbours();

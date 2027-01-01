@@ -55,7 +55,7 @@ final class ProjectorSkin {
         Tessellator.instance.setColorOpaque_I(color);
     }
 
-    private static void quad(double x, double y, int w, int h, double u, double v, double eu, double ev) {
+    private static void quad(double x, double y, double w, double h, double u, double v, double eu, double ev) {
         if (w <= 0 || h <= 0) return;
         Tessellator t = Tessellator.instance;
         t.addVertexWithUV(x, y + h, 0, u, ev);
@@ -74,9 +74,9 @@ final class ProjectorSkin {
         int color) {
         if (w < 1 || h < 1) return;
         begin(source, color);
-        int e = Math.min(edge, Math.min(w, h) / 2);
+        double e = Math.min(2.0 * edge / guiScale(), Math.min(w, h) / 2.0);
         for (int r = 0; r < 3; r++) for (int c = 0; c < 3; c++) {
-            int a = c == 0 ? 0 : c == 1 ? e : w - e, b = r == 0 ? 0 : r == 1 ? e : h - e;
+            double a = c == 0 ? 0 : c == 1 ? e : w - e, b = r == 0 ? 0 : r == 1 ? e : h - e;
             double u = c == 0 ? 0 : c == 1 ? (double) edge / sw : 1d - (double) edge / sw;
             double v = r == 0 ? 0 : r == 1 ? (double) edge / sh : 1d - (double) edge / sh;
             double u1 = c == 0 ? (double) edge / sw : c == 1 ? 1d - (double) edge / sw : 1d;
@@ -122,13 +122,20 @@ final class ProjectorSkin {
         GL11.glPopAttrib();
     }
 
+    // Convert the two-pixel rule to GUI coordinates.
+    static int guiScale() {
+        Minecraft mc = Minecraft.getMinecraft();
+        if (mc.currentScreen == null || mc.currentScreen.width < 1) return 1;
+        return Math.max(1, Math.round((float) mc.displayWidth / mc.currentScreen.width));
+    }
+
     /** Slice an atlas without stretching the upper or lower bevel. */
-    private static void frame(ResourceLocation tex, int x, int y, int w, int h, int sw, int sh, int edge, int pad,
-        int primary, int line, int shadow, int grey, int dark, int depth, boolean flat) {
+    private static void frame(ResourceLocation tex, double x, double y, double w, double h, int sw, int sh, int edge,
+        int pad, int primary, int line, int shadow, int grey, int dark, int depth, boolean flat) {
         if (w < 3 || h < 3) return;
         double u = (double) pad / sw, v = (double) pad / sh, du = (double) (pad + edge) / sw,
             dv = (double) (pad + edge) / sh;
-        int d = flat ? 0 : Math.min(depth, h - 3);
+        double d = flat ? 0 : Math.min(depth, h - 3);
         beginTint(tex);
         grade(primary, grey);
         quad(x + 1, y + 1, w - 2, h - 2 - d, du, dv, 1 - du, 1 - dv);
@@ -147,13 +154,14 @@ final class ProjectorSkin {
     }
 
     static void window(int x, int y, int w, int h) {
-        TerminalWindow.fill(x, y, w, h, 0x181a1b);
+        TerminalWindow.fill(x, y, w, h, 0x333537);
+        double rim = 2.0 / guiScale();
         frame(
             BASE,
-            x + 1,
-            y + 1,
-            w - 2,
-            h - 2,
+            x + rim,
+            y + rim,
+            w - 2 * rim,
+            h - 2 * rim,
             MAIN == null ? 176 : 16,
             MAIN == null ? 166 : 16,
             MAIN == null ? 3 : 2,
@@ -171,13 +179,14 @@ final class ProjectorSkin {
         // GTO uses the same square panel bevel as the body. Only the
         // selected tab continues through the top rule of the window.
         int w = TerminalLayout.TAB_WIDTH, h = TerminalLayout.tabHeight(active);
-        TerminalWindow.fill(x, y, w, h + (active ? 1 : 0), 0x181a1b);
+        TerminalWindow.fill(x, y, w, h + (active ? 1 : 0), 0x333537);
+        double rim = 2.0 / guiScale();
         frame(
             BASE,
-            x + 1,
-            y + 1,
-            w - 2,
-            active ? h + 1 : h - 2,
+            x + rim,
+            y + rim,
+            w - 2 * rim,
+            active ? h + 2 - rim : h - 2 * rim,
             MAIN == null ? 176 : 16,
             MAIN == null ? 166 : 16,
             MAIN == null ? 3 : 2,
@@ -222,13 +231,14 @@ final class ProjectorSkin {
             return;
         }
         int id = Math.min(FACE.length - 1, Math.max(0, style));
-        TerminalWindow.fill(x, y, w, h, hot ? 0xffbd37 : id == 4 ? 0x3c3c3c : id == 0 || id == 5 ? 0 : 0x1e1e1f);
+        TerminalWindow.fill(x, y, w, h, hot ? 0xffbd37 : id == 4 ? 0x3c3c3c : id == 0 || id == 5 ? 0x232425 : 0x292a2b);
+        double rim = hot ? 1 : 2.0 / guiScale();
         frame(
             BUTTON,
-            x + 1,
-            y + 1,
-            w - 2,
-            h - 2,
+            x + rim,
+            y + rim,
+            w - 2 * rim,
+            h - 2 * rim,
             KEY == null ? 18 : 32,
             KEY == null ? 18 : 32,
             1,

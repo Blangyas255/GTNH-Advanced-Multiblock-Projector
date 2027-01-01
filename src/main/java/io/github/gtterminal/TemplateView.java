@@ -5,7 +5,6 @@ import static io.github.gtterminal.TerminalWindow.*;
 
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.item.ItemStack;
@@ -38,11 +37,23 @@ final class TemplateView {
     private int x, y, width, height, left, right, top, rows, row, filter, dragX, dragY;
     private boolean library = true, controls = true, typing, live, mirror, dragging, scrolling;
     private TerminalLayout bounds;
-    private String query = "";
+    private net.minecraft.client.gui.GuiTextField search;
+    private int fieldX, fieldY;
+
+    boolean searchFocused() {
+        return library && typing && search.isFocused();
+    }
+
+    void blurSearch() {
+        typing = false;
+        search.setFocused(false);
+    }
+
     private float yaw = 135, pitch = 25, zoom = 1;
 
     TemplateView(TerminalScreen screen) {
         w = screen;
+        search = w.newSearch(0, 0);
         all = TemplateLibrary.list(tool());
         Minecraft mc = Minecraft.getMinecraft();
         java.io.File folder = new java.io.File(mc.mcDataDir, "config");
@@ -83,13 +94,11 @@ final class TemplateView {
     private void filter() {
         shown.clear();
         row = 0;
-        String find = query.toLowerCase(Locale.ROOT)
-            .replace(" ", "");
+        String find = TemplateSearch.normalize(search.getText());
         for (TemplateLibrary.Entry e : all) {
             if (filter == 1 && history.rank(e.historyKey) < 0 || filter == 2 && !history.favorite(e.historyKey))
                 continue;
-            if (!find.isEmpty() && !e.search.replace(" ", "")
-                .contains(find)) continue;
+            if (!find.isEmpty() && !e.search.contains(find)) continue;
             shown.add(e);
         }
         if (filter == 1) shown.sort(java.util.Comparator.comparingInt(e -> history.rank(e.historyKey)));
@@ -126,20 +135,14 @@ final class TemplateView {
 
     private void parameters() {
         closeChoice();
-        if (live) {
-            Hologram.clear();
-            refresh = true;
-        }
+        if (live) refresh = true;
         scene.settingsChanged(node());
         notice = 0;
     }
 
     private void changed() {
         closeChoice();
-        if (live) {
-            Hologram.clear();
-            refresh = true;
-        }
+        if (live) refresh = true;
         scene.rebuild();
         notice = 0;
     }
@@ -159,6 +162,11 @@ final class TemplateView {
             NBTTagCompound p = e.plan < 0 ? null : Plans.entry(tool(), e.plan);
             boolean flip = p == null ? w.menu.mirror == 1 : p.getInteger("flip") == 1;
             Blueprint.Node next = new Blueprint.Node(e.spec, LayoutScene.initial(e.spec, flip));
+            if (!adding && selected == e && !scene.nodes.isEmpty()) {
+                library = filters = false;
+                controls = true;
+                return;
+            }
             if (adding || scene.nodes.isEmpty()) {
                 if (scene.nodes.size() >= Blueprint.MAX) {
                     notice = 60;
@@ -177,7 +185,8 @@ final class TemplateView {
             }
             if (!history.use(e.historyKey)) w.flash(tr("ui.historyError"));
             if (filter == 1) filter();
-            filters = adding = library = typing = false;
+            filters = adding = library = false;
+            blurSearch();
             controls = true;
             recenter();
         }
@@ -185,13 +194,25 @@ final class TemplateView {
     }
 
     void close() {
+        blurSearch();
         scene.close();
+    }
+
+    boolean find() {
+        if (!library || choice != null || launching || editing) return false;
+        filters = false;
+        typing = true;
+        search.setFocused(true);
+        search.setCursorPositionEnd();
+        search.setSelectionPos(0);
+        return true;
     }
 
     void index() {
         if (!launching) {
             library = true;
             typing = true;
+            search.setFocused(true);
             adding = false;
             layout();
         }
@@ -256,17 +277,20 @@ final class TemplateView {
         w.tablet(TerminalLayout.tabX(x, 1), y - TerminalLayout.tabHeight(true), true);
         w.arrow(x + 7, y + 5, -1);
         w.left(tr("ui.plans"), x + 25, y + 5, width - 50, 14, INK);
-        w.left(selected == null ? tr("ui.selectMulti") : selected.title, x + 10, y + 27, width - 71, 14, INK);
+        if (!library)
+            w.left(selected == null ? tr("ui.selectMulti") : selected.title, x + 10, y + 27, width - 71, 14, INK);
+        else if (selected != null && width >= 300) w.left(selected.title, left + 182, y + 27, width - 254, 14, INK);
 
         toolButton(2, false, "ui.fitModel");
         toolButton(1, library, "ui.selectMulti");
         toolButton(0, bounds.controls, "ui.compose");
         int room = bounds.modelW, stageX = bounds.modelX, stageY = bounds.modelY;
-        if (!ready()) {
+        PreviewMesh visible = scene.display();
+        if (visible == null || visible.size() == 0) {
             floor(x + width / 2, y + 39 + (height - 44) / 2, width - 10, height - 44);
         } else if (bounds.showModel()) {
             floor(stageX + room / 2, stageY + bounds.modelH / 2 + 13, room, bounds.modelH - 28);
-            scene.mesh.draw(stageX, stageY, room, bounds.modelH, yaw, pitch, zoom, -1, -1);
+            visible.drawStage(stageX, stageY, room, bounds.modelH, yaw, pitch, zoom, -1, -1);
         }
         if (selected != null) {
             String label = notice > 0 ? tr(timedOut ? "blue.retry" : "blue.rotation")
@@ -286,7 +310,7 @@ final class TemplateView {
     private final TerminalLayout.Drag bar = new TerminalLayout.Drag();
 
     private int track() {
-        return rows * 42 - 2;
+        return bounds.gridHeight - 2;
     }
 
     private int thumb() {
@@ -298,19 +322,26 @@ final class TemplateView {
     }
 
     private void drawLibrary() {
-        int a = left, b = top, h = 78 + rows * 42;
+        int a = left, b = bounds.libraryTop, h = 78 + bounds.gridHeight;
         card(a, b, 176, h);
         w.left(tr("ui.selectMulti"), a + 8, b + 8, 144, 14, INK);
         w.key(a + 154, b + 8, 14, 14, "×");
         fill(a + 8, b + 24, 160, 14, 0x484848);
         outline(a + 8, b + 24, 160, 14, typing ? 0xe5ae43 : 0x171717);
-        w.fieldText(
-            query.isEmpty() && !typing ? tr("ui.searchMulti") : query + (typing ? "_" : ""),
-            a + 8,
-            b + 24,
-            160,
-            14,
-            query.isEmpty() && !typing ? 0x999999 : 0xffffff);
+        if (fieldX != a + 12 || fieldY != b + 27) {
+            net.minecraft.client.gui.GuiTextField old = search;
+            old.setFocused(false);
+            fieldX = a + 12;
+            fieldY = b + 27;
+            search = w.newSearch(fieldX, fieldY);
+            search.setText(old.getText());
+            search.setCursorPosition(old.getCursorPosition());
+            search.setSelectionPos(old.getSelectionEnd());
+            search.setFocused(typing);
+        }
+        if (search.getText()
+            .isEmpty() && !typing) w.fieldText(tr("ui.searchMulti"), a + 8, b + 24, 160, 14, 0x999999);
+        else search.drawTextBox();
         w.key(a + 8, b + 40, 160, 14, tr("ui.filter." + filter));
         row = Math.min(row, maxRow());
         int y0 = b + 56;
@@ -326,20 +357,23 @@ final class TemplateView {
         }
         for (int i = 0; i < rows * 4 && row * 4 + i < shown.size(); i++) {
             TemplateLibrary.Entry e = shown.get(row * 4 + i);
-            int u = a + 8 + i % 4 * 38, v = y0 + i / 4 * 42;
-            w.key(u, v, 36, 40, null);
-            if (e == selected) outline(u, v, 36, 40, 0xeab334);
-            w.iconIn(e.item, u, v, 36, 20, 16);
+            int u = a + 8 + i % 4 * 38, v = y0 + bounds.rowY(i / 4);
+            int cardH = bounds.cardHeight(i / 4);
+            int iconH = Math.min(20, cardH - 17), lineH = Math.min(9, (cardH - iconH - 1) / 2);
+            int labelY = v + iconH - 1;
+            w.key(u, v, 36, cardH, null);
+            if (e == selected) outline(u, v, 36, cardH, 0xeab334);
+            w.iconIn(e.item, u, v, 36, iconH, Math.min(16, iconH - 2));
             if (e.plan >= 0) fill(u + 3, v + 3, 3, 3, 0x357d25);
             boolean marked = history.favorite(e.historyKey), hot = w.at(u + 24, v + 1, 11, 11);
             ProjectorSkin.icon(ProjectorSkin.STAR, u + 25, v + 2, 9, hot ? 0xffffff : marked ? 0xffd645 : 0x505053);
             String head = w.head(e.title, 30);
-            if (head.length() == e.title.length()) w.tight(head, u + 1, v + 19, 34, 17, INK);
+            if (head.length() == e.title.length()) w.tight(head, u + 1, labelY, 34, lineH * 2, INK);
             else {
-                w.fitted(head, u + 3, v + 18, 30, INK);
-                w.fitted(e.title.substring(head.length()), u + 3, v + 27, 30, INK);
+                w.tight(head, u + 1, labelY, 34, lineH, INK);
+                w.tight(e.title.substring(head.length()), u + 1, labelY + lineH, 34, lineH, INK);
             }
-            if (w.at(u, v, 36, 40)) {
+            if (w.at(u, v, 36, cardH)) {
                 w.note(e.title);
                 if (hot) {
                     w.note(tr(marked ? "ui.unfavorite" : "ui.favorite"));
@@ -351,7 +385,9 @@ final class TemplateView {
             }
         }
         if (shown.isEmpty()) w.label(
-            tr(!query.isEmpty() || filter == 0 ? "ui.noMatches" : filter == 1 ? "ui.noHistory" : "ui.noFavorites"),
+            tr(
+                !search.getText()
+                    .isEmpty() || filter == 0 ? "ui.noMatches" : filter == 1 ? "ui.noHistory" : "ui.noFavorites"),
             a + 8,
             y0,
             150,
@@ -390,6 +426,7 @@ final class TemplateView {
 
     private void changeCount(int n) {
         editing = sliding = false;
+        if (n >= 0 && Math.max(1, Math.min(n, maximum())) == count()) return;
         node().set(Option.MASTER, n < 0 ? -1 : Math.max(1, Math.min(n, maximum())));
         parameters();
     }
@@ -487,6 +524,7 @@ final class TemplateView {
             notice = 90;
             return;
         }
+        if (f == node().facing) return;
         node().facing = f;
         mirror = f.getFlip() == Flip.HORIZONTAL;
         changed();
@@ -498,6 +536,7 @@ final class TemplateView {
         if (net.minecraft.client.gui.GuiScreen.isCtrlKeyDown()) d = 32;
         int v = axis == 0 ? n.x : axis == 1 ? n.y : n.z;
         v = direction == 0 ? 0 : Math.max(-Blueprint.LIMIT, Math.min(Blueprint.LIMIT, v + direction * d));
+        if (v == (axis == 0 ? n.x : axis == 1 ? n.y : n.z)) return;
         if (axis == 0) n.x = v;
         else if (axis == 1) n.y = v;
         else n.z = v;
@@ -505,13 +544,13 @@ final class TemplateView {
     }
 
     private void slide(int my) {
-        row = bar.move(my - top - 56, track() - thumb(), 0, maxRow());
+        row = bar.move(my - bounds.libraryTop - 56, track() - thumb(), 0, maxRow());
     }
 
     // Return false to go back to the settings tab.
     boolean click(int mx, int my, int button) {
         layout();
-        typing = false;
+        blurSearch();
         if (launching) return true;
         timedOut = false;
         if (choice != null) {
@@ -528,7 +567,7 @@ final class TemplateView {
             if (!number.isEmpty()) changeCount(Integer.parseInt(number));
             else editing = false;
         }
-        if (filters && !w.at(left, top, 176, 78 + rows * 42)) filters = false;
+        if (filters && !w.at(left, bounds.libraryTop, 176, 78 + bounds.gridHeight)) filters = false;
         if (w.at(x + 6, y + 4, 17, 17) || w.at(
             TerminalLayout.tabX(x, 0),
             y - TerminalLayout.tabHeight(false),
@@ -546,8 +585,8 @@ final class TemplateView {
             if (i == 2) recenter();
             return true;
         }
-        int a = left, b = top;
-        if (library && w.at(a, b, 176, 78 + rows * 42)) {
+        int a = left, b = bounds.libraryTop;
+        if (library && w.at(a, b, 176, 78 + bounds.gridHeight)) {
             if (filters) {
                 if (w.at(a + 8, b + 56, 160, 42)) {
                     filter = (my - b - 56) / 14;
@@ -561,23 +600,26 @@ final class TemplateView {
                 adding = false;
             } else if (w.at(a + 8, b + 24, 160, 14)) {
                 typing = true;
+                search.setFocused(true);
+                if (button == 0) search.mouseClicked(Math.max(a + 12, Math.min(a + 163, mx)), b + 28, 0);
                 if (button == 1) {
-                    query = "";
+                    search.setText("");
                     filter();
                 }
             } else if (w.at(a + 8, b + 40, 160, 14)) filters = true;
-            else if (w.at(a + 8, b + 56 + rows * 42, 160, 14)) select(null);
+            else if (w.at(a + 8, b + 56 + bounds.gridHeight, 160, 14)) select(null);
             else if (w.at(a + 160, b + 56, 8, track())) {
                 if (button == 0 && maxRow() > 0) {
                     scrolling = true;
                     row = bar.begin(my - b - 56, thumb(), track() - thumb(), row, 0, maxRow());
                 }
-            } else if (w.at(a + 8, b + 56, 152, rows * 42)) {
-                int j = (mx - a - 8) / 38 + 4 * ((my - b - 56) / 42 + row);
+            } else if (w.at(a + 8, b + 56, 152, bounds.gridHeight)) {
+                int slotRow = bounds.rowAt(my - b - 56);
+                int j = (mx - a - 8) / 38 + 4 * (slotRow + row);
                 if (j < shown.size()) {
                     TemplateLibrary.Entry e = shown.get(j);
-                    int u = a + 8 + (mx - a - 8) / 38 * 38, v = b + 56 + (my - b - 56) / 42 * 42;
-                    if (!w.at(u, v, 36, 40)) return true;
+                    int u = a + 8 + (mx - a - 8) / 38 * 38, v = b + 56 + bounds.rowY(slotRow);
+                    if (!w.at(u, v, 36, bounds.cardHeight(slotRow))) return true;
                     if (button == 0 && w.at(u + 24, v + 1, 11, 11)) {
                         if (!history.toggle(e.historyKey)) w.flash(tr("ui.historyError"));
                         else if (filter == 2) {
@@ -595,6 +637,7 @@ final class TemplateView {
             return true;
         }
         a = right;
+        b = top;
         if (bounds.controls && w.at(a, b, 178, selected != null ? 132 : 86)) {
             if (w.at(a + 156, b + 8, 14, 14)) {
                 controls = false;
@@ -696,7 +739,8 @@ final class TemplateView {
             choice.scroll(d);
             return;
         }
-        if (library && w.at(left, top, 176, 78 + rows * 42)) row = Math.max(0, Math.min(maxRow(), row - d));
+        if (library && w.at(left, bounds.libraryTop, 176, 78 + bounds.gridHeight))
+            row = Math.max(0, Math.min(maxRow(), row - d));
         else if (bounds.controls && selected != null && w.at(right + 8, top + 75, 161, 14)) {
             if (scene.nodes.size() > 1 && !countMode) shift((w.mouseX - right - 8) / 54, d);
             else changeCount(count() + d);
@@ -729,13 +773,14 @@ final class TemplateView {
             }
             return false;
         }
-        if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN) {
-            typing = false;
+        if (key == Keyboard.KEY_ESCAPE || key == Keyboard.KEY_RETURN || key == Keyboard.KEY_NUMPADENTER) {
+            blurSearch();
             return true;
         }
-        if (key == Keyboard.KEY_BACK && !query.isEmpty()) query = query.substring(0, query.length() - 1);
-        else if (c >= 32 && c != 127 && query.length() < 32) query += c;
-        filter();
+        String before = search.getText();
+        if (net.minecraft.client.gui.GuiScreen.isCtrlKeyDown() && key == Keyboard.KEY_V) c = 22;
+        search.textboxKeyTyped(c, key);
+        if (!before.equals(search.getText())) filter();
         return true;
     }
 }

@@ -137,13 +137,17 @@ final class PreparedStructure {
     }
 
     private void init() throws ReflectiveOperationException {
-        if (!god && !star) recent = RecentLayout.start(owner);
-        Object data = owner.getClass()
-            .getMethod("getStructureDefinition")
-            .invoke(owner);
+        if (!god && !star) recent = ChipCheck.forSurvey(owner);
+        Object data = recent == null ? null : recent.valid();
+        if (data == null) {
+            if (!god && !star) recent = RecentLayout.start(owner);
+            data = owner.getClass()
+                .getMethod("getStructureDefinition")
+                .invoke(owner);
+            if (recent != null && data instanceof StructureDefinition) recent.install((StructureDefinition<?>) data);
+        }
         if (!(data instanceof StructureDefinition)) throw new Unknown();
         def = (StructureDefinition<?>) data;
-        if (recent != null) recent.install(def);
         for (Map.Entry<Character, ? extends IStructureElement<?>> entry : def.getElements()
             .entrySet()) symbols.put(entry.getValue(), entry.getKey());
         if (god) {
@@ -255,6 +259,10 @@ final class PreparedStructure {
             if (world.getBlock(x, y, z) != Blocks.air || world.getTileEntity(x, y, z) != null)
                 throw new Reject("changed");
         }
+        checkAccess(id, x, y, z);
+    }
+
+    private void checkAccess(int id, int x, int y, int z) throws Reject {
         if (!world.canMineBlock(actor, x, y, z) || !actor.canPlayerEdit(x, y, z, 1, types[id]))
             throw new Reject("denied");
     }
@@ -310,8 +318,16 @@ final class PreparedStructure {
             if (!matches(id, x, y, z)) throw new Reject("changed");
             return;
         }
-        if (types[id] == null) choose(el, id, x, y, z);
-        permit(id, x, y, z);
+        if (types[id] == null) {
+            choose(el, id, x, y, z);
+            // A provider callback may have changed the position.
+            permit(id, x, y, z);
+        } else {
+            // No intervening callback since checking loaded air above. Commit still
+            // revalidates the world, permissions and tile state independently.
+            if (world.getTileEntity(x, y, z) != null) throw new Reject("changed");
+            checkAccess(id, x, y, z);
+        }
         xs[count] = x;
         ys[count] = y;
         zs[count] = z;
@@ -357,13 +373,18 @@ final class PreparedStructure {
                 lighting = LightPreload.create(this);
                 if (count >= 1024) batch = BatchPlacement.compatible(actor, original[0]);
             }
-            boolean lightDone = lighting == null || lighting.prepare(end);
-            if (batch != null) while (sorted < count) {
+
+            if (batch != null || count >= 8192) while (sorted < count) {
                 if ((sorted & 255) == 0 && System.nanoTime() >= end) return false;
                 int i = sorted++;
-                batch.add(xs[i], ys[i], zs[i], ids[i], i, original[i]);
+                if (count >= 8192) {
+                    if (area == null) area = new SectionNotice.Area();
+                    area.add(xs[i], ys[i], zs[i]);
+                }
+                if (batch != null) batch.add(xs[i], ys[i], zs[i], ids[i], i, original[i]);
             }
-            if (!lightDone) return false;
+            if (batch != null && cuts == null && count >= 8192) cuts = batch.partition(xs, zs, count, lighting);
+            if (lighting != null && !lighting.prepare(end)) return false;
         } catch (Reject changed) {
             problem = changed;
         } catch (Unknown unsupported) {
@@ -416,7 +437,7 @@ final class PreparedStructure {
                     throw new Reject("changed");
                 staged = k + 1;
                 int flags = updates == null ? 0 : updates.flags(x, y, z);
-                if (!world.setBlock(x, y, z, blocks[id], meta[id], flags) || !matches(id, x, y, z))
+                if (!job.walk.placeCasing(x, y, z, blocks[id], meta[id], flags) || !matches(id, x, y, z))
                     throw new Reject("changed");
             }
             if (g.denied(actor)) throw new Reject("protected");
@@ -449,60 +470,143 @@ final class PreparedStructure {
         }
     }
 
-    void apply(BuildManager.Job job, BoundNetwork me) throws Reject {
+    private SectionNotice.Area area;
+    private int nextGroup;
+    private int[] cuts;
+    private int frame;
+    private long averageCost;
+
+    boolean paced() {
+        return cuts != null;
+    }
+
+    private long writeTime;
+
+    boolean started() {
+        return paid > 0;
+    }
+
+    boolean apply(BuildManager.Job job, BoundNetwork me, long deadline) throws Reject {
         if (used || !ready) throw new Reject("changed");
-        used = true;
         if (problem != null) throw problem;
-        if (fallback) return;
+        if (fallback) return true;
         if (nativePlan != null) {
             nativePlan.install(job.walk);
-            return;
+            return true;
         }
-        if (me == null) return;
+        if (me == null) return true;
         if (def != null && !god) job.walk.useDefinition(owner, def);
-        if (count == 0) return;
-        long t = System.nanoTime(), t1 = t, t2 = t;
-        BulkPayment.Line[] credit = new BulkPayment.Line[types.length];
-        if (batch != null && (sorted != count || BatchPlacement.compatible(actor, original[0]) == null)) batch = null;
-        try (BulkPayment bill = new BulkPayment(actor, me)) {
-            for (int id = 0; id < need.length; id++) if (need[id] > 0) {
-                credit[id] = bill.line(types[id]);
-                credit[id].required += need[id];
+        if (count == 0) return true;
+        long start = System.nanoTime();
+        if (batch != null && (sorted != count || BatchPlacement.compatible(actor, original[0]) == null)) {
+            if (started()) throw new Reject("changed");
+            batch = null;
+            cuts = null;
+        }
+        updates = batch == null ? null : SectionUpdates.create(world, count);
+        if (!started()) {
+            // Validate the complete bill once, without holding any credit across ticks.
+            try (BulkPayment estimate = new BulkPayment(actor, me)) {
+                for (int id = 0; id < need.length; id++)
+                    if (need[id] > 0) estimate.line(types[id]).required += need[id];
+                if (beacons > 0) estimate.line(new ItemStack(Blocks.beacon)).heldBack += beacons;
+                boolean hatch = Settings.read(trigger, Option.HATCH) > 0;
+                int free = hatch ? Math.max(0, (god ? 3 : 6) - installedPorts) : 0;
+                if (openPorts > free && types['E'] != null) estimate.line(types['E']).heldBack += openPorts - free;
+                if (!hatch && modules > 0 && types['B'] != null) estimate.line(types['B']).heldBack += modules;
+                estimate.check(true);
             }
-            if (batch != null) {
-                updates = SectionUpdates.create(world, count);
-                int verified = 0;
-                for (BatchPlacement.Group group : batch.groups) {
-                    for (int k = 0; k < group.count; k++) {
-                        int i = group.indices[k];
-                        permit(ids[i], xs[i], ys[i], zs[i]);
-                        if (batch.denied(xs[i], ys[i], zs[i])) throw new Reject("denied");
+        }
+        if (area != null) job.chunks.beginDisplay(world, area);
+        int before = paid;
+        try {
+            do {
+                long began = System.nanoTime();
+                placeWindow(job, me, deadline);
+                if (paced()) {
+                    frame++;
+                    long elapsed = System.nanoTime() - began;
+                    averageCost = averageCost == 0 ? elapsed : (averageCost * 2 + elapsed) / 3;
+                    if (paid < count) {
+                        int next = cuts[frame] - paid;
+                        int just = paid - (frame == 1 ? 0 : cuts[frame - 2]);
+                        long expected = Math.max(averageCost, elapsed * next / Math.max(1, just));
+                        if (System.nanoTime() + expected + 1800000L >= deadline
+                            || (count > 60000 && paid - before >= 9600)) break;
                     }
-                    verified += group.count;
                 }
-                if (verified != count) throw new Reject("changed");
-            } else for (int i = 0; i < count; i++) permit(ids[i], xs[i], ys[i], zs[i]);
-            t1 = System.nanoTime();
-            // These costs are left for the original hatch/TE visitor, never charged twice.
-            if (beacons > 0) bill.line(new ItemStack(Blocks.beacon)).heldBack += beacons;
-            boolean hatch = Settings.read(trigger, Option.HATCH) > 0;
-            int free = hatch ? Math.max(0, (god ? 3 : 6) - installedPorts) : 0;
-            if (openPorts > free && types['E'] != null) bill.line(types['E']).heldBack += openPorts - free;
-            if (!hatch && modules > 0 && types['B'] != null) bill.line(types['B']).heldBack += modules;
+            } while (paid < count && System.nanoTime() < deadline);
+        } finally {
+            if (paid > before && !god && !star) ChipCheck.touched(owner, recent);
+            writeTime += System.nanoTime() - start;
+            if (updates != null) updates.publish();
+            updates = null;
+        }
+        if (paid != count) return false;
+        used = true;
+        LOG.info(
+            "Placed " + paid + " prepared cells. Plan " + planning / 1e6 + " ms, commit " + writeTime / 1e6 + " ms.");
+        if (!job.valid(actor) || job.busy() || !me.drawReady()) throw new Reject("changed");
+        if (paid == count) {
+            if (count >= 32768 && job.walk.instant && recent != null && recent.valid() != null)
+                job.builtLayout = recent;
+            for (TerminalWalk.Remainder r : remaining.values()) r.install(job.walk);
+        }
+
+        return true;
+    }
+
+    // Each window ends with its own settlement. Never split a Forge multi-place event.
+    private void placeWindow(BuildManager.Job job, BoundNetwork me, long deadline) throws Reject {
+        int first = paid, end = first, stop = nextGroup;
+        int cutoff = cuts == null ? count : cuts[frame];
+        BulkPayment.Line[] credit = new BulkPayment.Line[types.length];
+        BulkPayment payment = new BulkPayment(actor, me);
+        try (BulkPayment bill = payment) {
+            if (batch != null) {
+                while (stop < batch.groups.size() && end < cutoff) {
+                    BatchPlacement.Group group = batch.groups.get(stop);
+                    if (end + group.count > count) throw new Reject("changed");
+                    for (int k = 0; k < group.count; k++) {
+                        int i = group.indices[k], id = ids[i];
+                        permit(id, xs[i], ys[i], zs[i]);
+                        if (batch.denied(xs[i], ys[i], zs[i])) throw new Reject("denied");
+                        if (credit[id] == null) credit[id] = bill.line(types[id]);
+                        credit[id].required++;
+                    }
+                    end += group.count;
+                    stop++;
+                    if (cuts == null && System.nanoTime() >= deadline) break;
+                }
+                if (end == first || end > count) throw new Reject("changed");
+            } else {
+                end = count;
+                for (int i = first; i < end; i++) {
+                    int id = ids[i];
+                    permit(id, xs[i], ys[i], zs[i]);
+                    if (credit[id] == null) credit[id] = bill.line(types[id]);
+                    credit[id].required++;
+                }
+            }
             bill.reserve(true);
-            t2 = System.nanoTime();
             if (!job.valid(actor) || job.busy()) throw new Reject("changed");
-            boolean lit = lighting != null && lighting.begin();
+            LightPreload plan = lighting == null ? null : lighting.frame(frame);
+            boolean lit = plan != null && (cuts != null || first == 0 && end == count) && plan.begin();
             try {
                 if (batch != null) {
-                    for (BatchPlacement.Group g : batch.groups) {
+                    while (nextGroup < stop) {
+                        BatchPlacement.Group g = batch.groups.get(nextGroup);
                         placeGroup(job, me, g, credit);
-                        if (paid >= 4096 && paid - g.count < 4096) MachineUpdates.reserve(world, count);
+                        nextGroup++;
+                        if (paid >= 1024 && paid - g.count < 1024) MachineUpdates.reserve(world, count);
+                        if (cuts == null && System.nanoTime() >= deadline) break;
                     }
-                } else for (int i = 0; i < count; i++) {
+                } else for (int i = first; i < end; i++) {
+                    if (i != first && (i & 15) == 0 && System.nanoTime() >= deadline) break;
                     int x = xs[i], y = ys[i], z = zs[i], id = ids[i];
-                    if (i == 4096) MachineUpdates.reserve(world, count);
-                    if ((i & 255) == 0 && (!job.valid(actor) || job.busy() || !me.ready())) throw new Reject("changed");
+                    if (i == 1024) MachineUpdates.reserve(world, count);
+                    if ((i == first || (i & 255) == 0) && (!job.valid(actor) || job.busy() || !me.ready()))
+                        throw new Reject("changed");
                     if (!world.blockExists(x, y, z) || world.getBlock(x, y, z) != Blocks.air
                         || !world.canPlaceEntityOnSide(blocks[id], x, y, z, false, 1, null, types[id]))
                         throw new Reject("changed");
@@ -538,32 +642,9 @@ final class PreparedStructure {
                     world.notifyBlockChange(x, y, z, Blocks.air);
                 }
             } finally {
-                if (lit) lighting.end(paid == count);
-                if (updates != null) updates.report();
+                if (lit) plan.end(paid == end);
             }
-        } finally {
-            if (paid > 0 && !god && !star) ChipCheck.touched(owner, recent);
-            LOG.info(
-                "Prepared " + count
-                    + " cells, placed "
-                    + paid
-                    + " in one server tick. Forge groups="
-                    + (batch == null ? count : batch.groups.size())
-                    + ". Plan "
-                    + planning / 1000000.0
-                    + " ms, verify "
-                    + (t1 - t) / 1000000.0
-                    + " ms, supplies "
-                    + Math.max(0, t2 - t1) / 1000000.0
-                    + " ms, writes "
-                    + (t2 < t1 ? 0 : (System.nanoTime() - t2) / 1000000.0)
-                    + " ms.");
         }
-        if (!job.valid(actor) || job.busy() || !me.drawReady()) throw new Reject("changed");
-        if (paid == count) {
-            if (count >= 32768 && job.walk.instant && recent != null && recent.valid() != null)
-                job.builtLayout = recent;
-            for (TerminalWalk.Remainder r : remaining.values()) r.install(job.walk);
-        }
+        if (payment.unresolved()) throw new Reject("returnCheck");
     }
 }

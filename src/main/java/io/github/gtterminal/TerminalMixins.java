@@ -21,7 +21,11 @@ public final class TerminalMixins implements ILateMixinLoader {
             Arrays.asList("PieceWalkMixin", "PlayerSyncMixin", "ChannelMixin", "HatchMixin"));
         if (mods.contains("gregtech")) enabled.add("FootprintMixin");
         if (FMLLaunchHandler.side()
-            .isClient()) enabled.add("HintMixin");
+            .isClient()) {
+            enabled.add("HintMixin");
+            if (mods.contains("angelica") && !Boolean.getBoolean("gtterminal.nativeDisplay"))
+                enabled.add("SectionSwapMixin");
+        }
         if (mods.contains("sciencenotleisure")) {
             enabled.add("FixedShapeMixin");
             if (!Boolean.getBoolean("gtterminal.disableChipAirCheck")) enabled.add("ChipAirMixin");

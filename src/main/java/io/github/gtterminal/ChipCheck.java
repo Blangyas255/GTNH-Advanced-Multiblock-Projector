@@ -52,18 +52,10 @@ public final class ChipCheck {
                 owner.getClass()
                     .getName())
             || Boolean.getBoolean("gtterminal.disableChipAirCheck")) return;
-        if (current == null) try {
-            current = Class.forName("com.science.gtnl.common.me.InterfaceNameControllerContext")
-                .getMethod("current");
-        } catch (ReflectiveOperationException | RuntimeException | LinkageError absent) {
-            unavailable = true;
-            return;
-        }
+        if (!hasContext()) return;
         long now = System.nanoTime();
-        if (layout == null) for (Edit e : EDITED) if (e.expiry >= now && e.owner.get() == owner
-            && e.thread == Thread.currentThread()
-                .getId())
-            layout = e.layout;
+        Edit previousEdit = layout == null ? find(owner, now) : null;
+        if (previousEdit != null) layout = previousEdit.layout;
         EDITED.removeIf(e -> e.expiry < now || e.owner.get() == null || e.owner.get() == owner);
         if (EDITED.size() >= 32) EDITED.remove(0);
         if (layout == null) layout = RecentLayout.start(owner);
@@ -89,15 +81,29 @@ public final class ChipCheck {
         }
     }
 
+    private static Edit find(Object owner, long now) {
+        long thread = Thread.currentThread()
+            .getId();
+        for (Edit e : EDITED) if (e.thread == thread && now <= e.expiry && e.owner.get() == owner) return e;
+        return null;
+    }
+
+    // Only the terminal's next survey of the same machine can use this path.
+    // Do not extend the entry's lifetime or share any live world/material checks.
+    static synchronized RecentLayout forSurvey(Object owner) {
+        if (!active || unavailable || owner == null || Boolean.getBoolean("gtterminal.disableChipAirCheck"))
+            return null;
+        Edit e = find(owner, System.nanoTime());
+        return e == null ? null : e.layout;
+    }
+
     // The GTNL thread-local is set only around that controller's checkMachine.
     // Do not return a layout to a renderer, another mod's builder or a second machine.
     private static Edit match(Object exact) {
         try {
             Object owner = current.invoke(null);
             if (owner == null || exact != null && owner != exact) return null;
-            long thread = Thread.currentThread()
-                .getId(), now = System.nanoTime();
-            for (Edit e : EDITED) if (e.thread == thread && e.expiry >= now && e.owner.get() == owner) return e;
+            return find(owner, System.nanoTime());
         } catch (ReflectiveOperationException | RuntimeException | LinkageError ignored) {
             unavailable = true;
             clear();
@@ -107,11 +113,8 @@ public final class ChipCheck {
 
     static synchronized boolean owns(Object target, RecentLayout layout) {
         if (!active || unavailable || layout == null) return false;
-        long thread = Thread.currentThread()
-            .getId(), now = System.nanoTime();
-        for (Edit e : EDITED)
-            if (e.thread == thread && now <= e.expiry && e.owner.get() == target && layout == e.layout) return true;
-        return false;
+        Edit e = find(target, System.nanoTime());
+        return e != null && e.layout == layout;
     }
 
     static IStructureDefinition<?> lookup(Object owner) {
@@ -141,10 +144,32 @@ public final class ChipCheck {
         }
     }
 
-    public static boolean edited() {
-        if (!active) return false;
-        synchronized (ChipCheck.class) {
-            return match(null) != null;
+    private static boolean hasContext() {
+        if (unavailable) return false;
+        if (current != null) return true;
+        try {
+            current = Class.forName("com.science.gtnl.common.me.InterfaceNameControllerContext")
+                .getMethod("current");
+            return true;
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError absent) {
+            unavailable = true;
+            return false;
+        }
+    }
+
+    // Empty sites are checked before the player first uses the projector.
+    // Never change the tier helper's contract outside this controller's check.
+    public static synchronized boolean checkingChip() {
+        if (!hasContext()) return false;
+        try {
+            Object owner = current.invoke(null);
+            return owner != null && PreparedStructure.CHIP.equals(
+                owner.getClass()
+                    .getName());
+        } catch (ReflectiveOperationException | RuntimeException | LinkageError unavailableContext) {
+            unavailable = true;
+            clear();
+            return false;
         }
     }
 }

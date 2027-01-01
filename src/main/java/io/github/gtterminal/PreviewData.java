@@ -162,11 +162,15 @@ final class PreviewData {
             if (icons[face] == null) icons[face] = Blocks.iron_block.getIcon(face, 0);
         }
         reserve(x, y, z);
-        mesh.add(x, y, z, icons, null, controller.id);
+        PreviewMesh.Cell origin = mesh.put(x, y, z, icons, null, controller.id);
+        if (origin == null) {
+            truncated = true;
+            return;
+        }
         if (tile != null && MagicStructure.PLATE.equals(
             tile.getClass()
                 .getName()))
-            mesh.cell(x, y, z).plate = true;
+            origin.plate = true;
         count = 1;
         sx = sy = sz = 1;
     }
@@ -381,10 +385,13 @@ final class PreviewData {
                 tint = g.sampleTint;
             }
         }
-        mesh.add(x, y, z, icons, tint, g.id);
-        if (g.preview != null && (hinted || installed || block == null || flexible))
-            mesh.cell(x, y, z).sample = g.preview;
-        if (flexible || dedicated || installed) mesh.mark(x, y, z, true);
+        PreviewMesh.Cell cell = mesh.put(x, y, z, icons, tint, g.id);
+        if (cell == null) {
+            truncated = true;
+            return;
+        }
+        if (g.preview != null && (hinted || installed || block == null || flexible)) cell.sample = g.preview;
+        if (flexible || dedicated || installed) cell.socket = true;
     }
 
     void finish() {

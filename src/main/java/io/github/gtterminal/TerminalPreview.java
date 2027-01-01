@@ -211,6 +211,7 @@ public final class TerminalPreview {
         if (event.phase != TickEvent.Phase.START) return;
         if (!Minecraft.getMinecraft().inGameHasFocus || !net.minecraft.client.gui.GuiScreen.isShiftKeyDown())
             heldShifts = 0;
+        SectionRefresh.frame();
         TemplateLibrary.frame();
         if (controller == null) return;
         World w = Minecraft.getMinecraft().theWorld;

@@ -7,7 +7,7 @@ package io.github.gtterminal;
 final class TerminalLayout {
 
     static final int SIDE = 362, BOTH = 392, DIALOG = 390;
-    final int x = 6, y = 30, w, h, left, right, top, rows, modelX, modelY, modelW, modelH;
+    final int x = 6, y = 30, w, h, left, right, top, libraryTop, gridHeight, rows, modelX, modelY, modelW, modelH;
     final boolean library, controls;
     static final int PICK_LEFT = 17, PICK_WIDTH = 136, PICK_END = PICK_LEFT + PICK_WIDTH;
     static final int PICK_MARGIN = 8, PICK_ROW = PICK_WIDTH - 2 * PICK_MARGIN, PICK_NAME = PICK_ROW - 4;
@@ -23,7 +23,9 @@ final class TerminalLayout {
         left = x + 11;
         right = x + w - 189;
         top = y + 45;
-        rows = Math.max(1, (h - 124) / 42);
+        libraryTop = y + 20;
+        gridHeight = Math.max(42, y + h - libraryTop - 78 - 3);
+        rows = Math.max(1, gridHeight / 35);
         this.library = library;
         // On a narrow screen the inspector temporarily replaces the settings,
         // leaving the picked block and the rest of the model reachable.
@@ -37,6 +39,18 @@ final class TerminalLayout {
 
     boolean showModel() {
         return modelW >= 84 && modelH >= 48;
+    }
+
+    int rowY(int row) {
+        return row * gridHeight / rows;
+    }
+
+    int rowAt(int offset) {
+        return ((offset + 1) * rows - 1) / gridHeight;
+    }
+
+    int cardHeight(int row) {
+        return rowY(row + 1) - rowY(row) - 2;
     }
 
     int maxRow(int count) {
